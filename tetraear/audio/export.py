@@ -64,4 +64,3 @@ def wav_to_mp3(wav_path: str | Path, mp3_path: str | Path | None = None, *, bitr
         raise RuntimeError(f"ffmpeg failed (code {result.returncode}): {msg}")
 
     return mp3_path
-

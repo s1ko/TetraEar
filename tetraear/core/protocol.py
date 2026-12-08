@@ -24,7 +24,7 @@ Example:
 import numpy as np
 from bitstring import BitArray
 import logging
-from typing import Optional, Dict, List, Tuple
+from typing import Optional, Dict, List
 from dataclasses import dataclass
 from enum import Enum
 from collections import Counter
@@ -38,6 +38,7 @@ MACPDU_LEN_START_FRAG = -1
 
 class BurstType(Enum):
     """TETRA burst types."""
+
     NormalUplink = 1
     NormalDownlink = 2
     ControlUplink = 3
@@ -48,16 +49,18 @@ class BurstType(Enum):
 
 class ChannelType(Enum):
     """TETRA logical channel types."""
+
     TCH = "Traffic Channel"
     STCH = "Stealing Channel"
     SCH = "Signaling Channel"
     AACH = "Associated Control Channel"
     BSCH = "Broadcast Synchronization Channel"
     BNCH = "Broadcast Network Channel"
-    
-    
+
+
 class PDUType(Enum):
     """MAC PDU types."""
+
     MAC_RESOURCE = 0
     MAC_FRAG = 1
     MAC_END = 2
@@ -71,6 +74,7 @@ class PDUType(Enum):
 @dataclass
 class TetraBurst:
     """Represents a TETRA burst (255 symbols)."""
+
     burst_type: BurstType
     slot_number: int
     frame_number: int
@@ -79,11 +83,12 @@ class TetraBurst:
     crc_ok: bool
     scrambling_code: int = 0
     colour_code: int = 0
-    
+
 
 @dataclass
 class TetraSlot:
     """Represents a TETRA time slot (14.167ms, 255 symbols)."""
+
     slot_number: int  # 0-3 within frame
     frame_number: int
     burst: TetraBurst
@@ -95,14 +100,16 @@ class TetraSlot:
 @dataclass
 class TetraFrame:
     """Represents a TETRA frame (4 slots = 56.67ms)."""
+
     frame_number: int  # 0-17 within multiframe
     slots: List[TetraSlot]
     multiframe_number: int = 0
-    
-    
+
+
 @dataclass
 class TetraMultiframe:
     """Represents a TETRA multiframe (18 frames = 1.02 seconds)."""
+
     multiframe_number: int
     frames: List[TetraFrame]
 
@@ -110,6 +117,7 @@ class TetraMultiframe:
 @dataclass
 class TetraHyperframe:
     """Represents a TETRA hyperframe (60 multiframes = 61.2 seconds)."""
+
     hyperframe_number: int
     multiframes: List[TetraMultiframe]
 
@@ -117,6 +125,7 @@ class TetraHyperframe:
 @dataclass
 class MacPDU:
     """MAC layer PDU."""
+
     pdu_type: PDUType
     encrypted: bool
     address: Optional[int]
@@ -129,11 +138,12 @@ class MacPDU:
     reassembled_data: Optional[bytes] = None  # For fragmented messages
     crc_ok: Optional[bool] = None
     extra: Optional[dict] = None
-    
+
 
 @dataclass
 class CallMetadata:
     """Call setup/teardown metadata."""
+
     call_type: str  # "Voice", "Data", "Group", "Individual"
     talkgroup_id: Optional[int]
     source_ssi: Optional[int]  # Subscriber Station Identity
@@ -153,24 +163,24 @@ class TetraProtocolParser:
     TETRA protocol parser implementing PHY + MAC + higher layers.
     Demonstrates OpenEar-style decoding capabilities.
     """
-    
+
     # TETRA timing constants
     SYMBOLS_PER_SLOT = 255
     SLOTS_PER_FRAME = 4
     FRAMES_PER_MULTIFRAME = 18
     MULTIFRAMES_PER_HYPERFRAME = 60
-    
+
     # Training sequences for burst synchronization
     TRAINING_SEQUENCES = {
         1: [0, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 1],
         2: [0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1],
         3: [0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0],
     }
-    
+
     # Sync patterns
     SYNC_CONTINUOUS_DOWNLINK = [1, 1, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0]
     SYNC_DISCONTINUOUS_DOWNLINK = [0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1]
-    
+
     def __init__(self):
         """Initialize protocol parser."""
         self.current_frame_number = 0
@@ -178,22 +188,22 @@ class TetraProtocolParser:
         self.current_hyperframe = 0
         self.mcc = None  # Mobile Country Code
         self.mnc = None  # Mobile Network Code
-        self.la = None   # Location Area
+        self.la = None  # Location Area
         self.colour_code = None
-        
+
         # Statistics
         self.stats = {
-            'total_bursts': 0,
-            'crc_pass': 0,
-            'crc_fail': 0,
-            'clear_mode_frames': 0,
-            'encrypted_frames': 0,
-            'decrypted_frames': 0,
-            'voice_calls': 0,
-            'data_messages': 0,
-            'control_messages': 0,
+            "total_bursts": 0,
+            "crc_pass": 0,
+            "crc_fail": 0,
+            "clear_mode_frames": 0,
+            "encrypted_frames": 0,
+            "decrypted_frames": 0,
+            "voice_calls": 0,
+            "data_messages": 0,
+            "control_messages": 0,
         }
-        
+
         # Fragmentation handling
         self.fragment_buffer = bytearray()
         self.fragment_metadata = {}
@@ -218,49 +228,49 @@ class TetraProtocolParser:
             self.mcc = mcc
             self.mnc = mnc
             self.colour_code = colour_code
-        
+
     def parse_burst(self, symbols: np.ndarray, slot_number: int = 0) -> Optional[TetraBurst]:
         """
         Parse a TETRA burst (255 symbols).
-        
+
         Args:
             symbols: Symbol stream (255 symbols expected)
             slot_number: Slot number (0-3)
-            
+
         Returns:
             Parsed TetraBurst or None if invalid
         """
         if len(symbols) < self.SYMBOLS_PER_SLOT:
             logger.warning(f"Insufficient symbols for burst: {len(symbols)} < {self.SYMBOLS_PER_SLOT}")
             return None
-        
+
         # Extract burst
-        burst_symbols = symbols[:self.SYMBOLS_PER_SLOT]
-        
+        burst_symbols = symbols[: self.SYMBOLS_PER_SLOT]
+
         # Convert symbols to bits (2 bits per π/4-DQPSK symbol)
         bits = []
         for sym in burst_symbols:
             bits.extend([int(sym >> 1 & 1), int(sym & 1)])
         bits = np.array(bits)
-        
+
         # Detect burst type from training sequence position
         burst_type = self._detect_burst_type(bits)
-        
+
         # Extract training sequence
         training_seq = self._extract_training_sequence(bits, burst_type)
-        
+
         # Extract data bits (excluding training sequence and tail bits)
         data_bits = self._extract_data_bits(bits, burst_type)
-        
+
         # Check CRC
         crc_ok = self._check_crc(data_bits)
-        
-        self.stats['total_bursts'] += 1
+
+        self.stats["total_bursts"] += 1
         if crc_ok:
-            self.stats['crc_pass'] += 1
+            self.stats["crc_pass"] += 1
         else:
-            self.stats['crc_fail'] += 1
-        
+            self.stats["crc_fail"] += 1
+
         burst = TetraBurst(
             burst_type=burst_type,
             slot_number=slot_number,
@@ -268,32 +278,32 @@ class TetraProtocolParser:
             training_sequence=training_seq,
             data_bits=data_bits,
             crc_ok=crc_ok,
-            colour_code=self.colour_code or 0
+            colour_code=self.colour_code or 0,
         )
-        
+
         return burst
-    
+
     def _detect_burst_type(self, bits: np.ndarray) -> BurstType:
         """Detect burst type from training sequence position."""
         # Check for sync burst (training sequence at specific position)
         sync_pos = len(bits) // 2
-        if self._check_sync_pattern(bits[sync_pos:sync_pos+22]):
+        if self._check_sync_pattern(bits[sync_pos : sync_pos + 22]):
             return BurstType.Synchronization
-        
+
         # Default to normal downlink
         return BurstType.NormalDownlink
-    
+
     def _check_sync_pattern(self, bits: np.ndarray) -> bool:
         """Check if bits match sync pattern."""
         if len(bits) < 22:
             return False
-        
+
         # Check both sync patterns
         match_cont = np.sum(bits[:22] == self.SYNC_CONTINUOUS_DOWNLINK) / 22
         match_disc = np.sum(bits[:22] == self.SYNC_DISCONTINUOUS_DOWNLINK) / 22
-        
+
         return max(match_cont, match_disc) > 0.8
-    
+
     def _extract_training_sequence(self, bits: np.ndarray, burst_type: BurstType) -> np.ndarray:
         """Extract training sequence from burst."""
         # Training sequence is typically in the middle of the burst.
@@ -307,7 +317,7 @@ class TetraProtocolParser:
             start = 216
         end = min(len(bits), start + training_len_bits)
         return bits[start:end]
-    
+
     def _extract_data_bits(self, bits: np.ndarray, burst_type: BurstType) -> np.ndarray:
         """Extract data bits from burst (excluding training and tail)."""
         # Normal burst: 432 bits (2 x 108 symbols) excluding training sequence
@@ -321,10 +331,10 @@ class TetraProtocolParser:
             first_block = bits[0:first_end]
             second_block = bits[training_end:second_end]
             return np.concatenate([first_block, second_block])
-        
+
         # For other burst types, return all bits
         return bits
-    
+
     def _check_crc(self, bits: np.ndarray) -> bool:
         """
         Check CRC-16-CCITT for data integrity.
@@ -332,7 +342,7 @@ class TetraProtocolParser:
         """
         if len(bits) < 16:
             return False
-        
+
         # SIMPLIFIED: Use a soft CRC check since we do not do full channel decoding.
         ones = int(np.sum(bits))
         zeros = len(bits) - ones
@@ -343,7 +353,7 @@ class TetraProtocolParser:
             payload = bits[:-16]
             received_crc = bits[-16:]
             calculated_crc = self._calculate_crc16(payload)
-            
+
             errors = int(np.sum(calculated_crc != received_crc))
             if errors == 0:
                 return True
@@ -361,36 +371,36 @@ class TetraProtocolParser:
                 return True
         except Exception:
             return False
-        
+
         return False
-    
+
     def _calculate_crc16(self, bits: np.ndarray) -> np.ndarray:
         """Calculate CRC-16-CCITT (polynomial 0x1021)."""
         polynomial = 0x1021
         crc = 0xFFFF
-        
+
         for bit in bits:
-            crc ^= (int(bit) << 15)
+            crc ^= int(bit) << 15
             for _ in range(1):
                 if crc & 0x8000:
                     crc = (crc << 1) ^ polynomial
                 else:
                     crc <<= 1
                 crc &= 0xFFFF
-        
+
         # Convert to bits
         crc_bits = [(crc >> i) & 1 for i in range(15, -1, -1)]
         return np.array(crc_bits)
-    
+
     def parse_mac_pdu(self, bits: np.ndarray, *, crc_ok: Optional[bool] = None) -> Optional[MacPDU]:
         """
         Parse MAC layer PDU.
         Handles fragmentation (MAC-RESOURCE, MAC-FRAG, MAC-END).
-        
+
         Args:
             bits: Data bits from burst
             crc_ok: Optional CRC validity for the burst carrying this PDU
-            
+
         Returns:
             Parsed MacPDU or None
         """
@@ -452,44 +462,56 @@ class TetraProtocolParser:
             info: dict = {}
             if cur + 2 > len(bit_arr):
                 return info, 0
-            info["alloc_type"] = _bits_to_uint(bit_arr, cur, 2); cur += 2
+            info["alloc_type"] = _bits_to_uint(bit_arr, cur, 2)
+            cur += 2
             if cur + 4 > len(bit_arr):
                 return info, cur - start
-            info["timeslot"] = _bits_to_uint(bit_arr, cur, 4); cur += 4
+            info["timeslot"] = _bits_to_uint(bit_arr, cur, 4)
+            cur += 4
             if cur + 2 > len(bit_arr):
                 return info, cur - start
-            info["ul_dl"] = _bits_to_uint(bit_arr, cur, 2); cur += 2
+            info["ul_dl"] = _bits_to_uint(bit_arr, cur, 2)
+            cur += 2
             if cur + 1 > len(bit_arr):
                 return info, cur - start
-            info["clch_perm"] = int(bit_arr[cur]); cur += 1
+            info["clch_perm"] = int(bit_arr[cur])
+            cur += 1
             if cur + 1 > len(bit_arr):
                 return info, cur - start
-            info["cell_chg"] = int(bit_arr[cur]); cur += 1
+            info["cell_chg"] = int(bit_arr[cur])
+            cur += 1
             if cur + 12 > len(bit_arr):
                 return info, cur - start
-            info["carrier"] = _bits_to_uint(bit_arr, cur, 12); cur += 12
+            info["carrier"] = _bits_to_uint(bit_arr, cur, 12)
+            cur += 12
 
             if cur >= len(bit_arr):
                 return info, cur - start
-            ext_carr_pres = int(bit_arr[cur]); cur += 1
+            ext_carr_pres = int(bit_arr[cur])
+            cur += 1
             info["ext_carr_pres"] = ext_carr_pres
             if ext_carr_pres:
                 if cur + 4 > len(bit_arr):
                     return info, cur - start
-                info["freq_band"] = _bits_to_uint(bit_arr, cur, 4); cur += 4
+                info["freq_band"] = _bits_to_uint(bit_arr, cur, 4)
+                cur += 4
                 if cur + 2 > len(bit_arr):
                     return info, cur - start
-                info["freq_offset"] = _bits_to_uint(bit_arr, cur, 2); cur += 2
+                info["freq_offset"] = _bits_to_uint(bit_arr, cur, 2)
+                cur += 2
                 if cur + 3 > len(bit_arr):
                     return info, cur - start
-                info["duplex_spacing"] = _bits_to_uint(bit_arr, cur, 3); cur += 3
+                info["duplex_spacing"] = _bits_to_uint(bit_arr, cur, 3)
+                cur += 3
                 if cur + 1 > len(bit_arr):
                     return info, cur - start
-                info["reverse_operation"] = int(bit_arr[cur]); cur += 1
+                info["reverse_operation"] = int(bit_arr[cur])
+                cur += 1
 
             if cur + 2 > len(bit_arr):
                 return info, cur - start
-            monit_pattern = _bits_to_uint(bit_arr, cur, 2); cur += 2
+            monit_pattern = _bits_to_uint(bit_arr, cur, 2)
+            cur += 2
             info["monit_pattern"] = monit_pattern
             if monit_pattern == 0 and cur + 2 <= len(bit_arr):
                 info["monit_patt_f18"] = _bits_to_uint(bit_arr, cur, 2)
@@ -498,29 +520,37 @@ class TetraProtocolParser:
             if info.get("ul_dl") == 0:
                 if cur + 2 > len(bit_arr):
                     return info, cur - start
-                info["ul_dl_ass"] = _bits_to_uint(bit_arr, cur, 2); cur += 2
+                info["ul_dl_ass"] = _bits_to_uint(bit_arr, cur, 2)
+                cur += 2
                 if cur + 3 > len(bit_arr):
                     return info, cur - start
-                info["bandwidth"] = _bits_to_uint(bit_arr, cur, 3); cur += 3
+                info["bandwidth"] = _bits_to_uint(bit_arr, cur, 3)
+                cur += 3
                 if cur + 3 > len(bit_arr):
                     return info, cur - start
-                info["modulation"] = _bits_to_uint(bit_arr, cur, 3); cur += 3
+                info["modulation"] = _bits_to_uint(bit_arr, cur, 3)
+                cur += 3
                 if cur + 3 > len(bit_arr):
                     return info, cur - start
-                info["max_ul_qam"] = _bits_to_uint(bit_arr, cur, 3); cur += 3
+                info["max_ul_qam"] = _bits_to_uint(bit_arr, cur, 3)
+                cur += 3
                 cur += 3  # reserved
                 if cur + 3 > len(bit_arr):
                     return info, cur - start
-                info["conf_chan_stat"] = _bits_to_uint(bit_arr, cur, 3); cur += 3
+                info["conf_chan_stat"] = _bits_to_uint(bit_arr, cur, 3)
+                cur += 3
                 if cur + 4 > len(bit_arr):
                     return info, cur - start
-                info["bs_imbalance"] = _bits_to_uint(bit_arr, cur, 4); cur += 4
+                info["bs_imbalance"] = _bits_to_uint(bit_arr, cur, 4)
+                cur += 4
                 if cur + 5 > len(bit_arr):
                     return info, cur - start
-                info["bs_tx_rel"] = _bits_to_uint(bit_arr, cur, 5); cur += 5
+                info["bs_tx_rel"] = _bits_to_uint(bit_arr, cur, 5)
+                cur += 5
                 if cur + 2 > len(bit_arr):
                     return info, cur - start
-                napping = _bits_to_uint(bit_arr, cur, 2); cur += 2
+                napping = _bits_to_uint(bit_arr, cur, 2)
+                cur += 2
                 info["napping_sts"] = napping
                 if napping == 1:
                     cur += 11
@@ -568,13 +598,19 @@ class TetraProtocolParser:
 
         if pdu_type == PDUType.MAC_RESOURCE:
             cur = 2
-            fill_bits = _bits_to_uint(bits, cur, 1); cur += 1
-            grant_position = _bits_to_uint(bits, cur, 1); cur += 1
-            encryption_mode = _bits_to_uint(bits, cur, 2); cur += 2
+            fill_bits = _bits_to_uint(bits, cur, 1)
+            cur += 1
+            grant_position = _bits_to_uint(bits, cur, 1)
+            cur += 1
+            encryption_mode = _bits_to_uint(bits, cur, 2)
+            cur += 2
             encrypted = encryption_mode > 0
-            rand_acc_flag = int(bits[cur]) if cur < len(bits) else 0; cur += 1
-            length_ind = _bits_to_uint(bits, cur, 6); cur += 6
-            addr_type = _bits_to_uint(bits, cur, 3); cur += 3
+            rand_acc_flag = int(bits[cur]) if cur < len(bits) else 0
+            cur += 1
+            length_ind = _bits_to_uint(bits, cur, 6)
+            cur += 6
+            addr_type = _bits_to_uint(bits, cur, 3)
+            cur += 3
 
             addr_len = addr_len_by_type.get(addr_type, 0)
             usage_marker = None
@@ -587,30 +623,35 @@ class TetraProtocolParser:
             cur += addr_len
 
             if cur < len(bits):
-                power_control_pres = int(bits[cur]); cur += 1
+                power_control_pres = int(bits[cur])
+                cur += 1
                 if power_control_pres:
                     cur += 4
             if cur < len(bits):
-                slot_granting_pres = int(bits[cur]); cur += 1
+                slot_granting_pres = int(bits[cur])
+                cur += 1
                 if slot_granting_pres:
                     cur += 8
             if cur < len(bits):
-                chan_alloc_pres = int(bits[cur]); cur += 1
+                chan_alloc_pres = int(bits[cur])
+                cur += 1
                 if chan_alloc_pres:
                     alloc_info, consumed = _parse_chan_alloc(bits, cur)
                     if consumed:
                         cur += consumed
                         extra.update(alloc_info)
 
-            extra.update({
-                "fill_bits": fill_bits,
-                "grant_position": grant_position,
-                "rand_acc_flag": rand_acc_flag,
-                "encryption_mode": encryption_mode,
-                "length_ind": length_ind,
-                "addr_type": addr_type,
-                "usage_marker": usage_marker,
-            })
+            extra.update(
+                {
+                    "fill_bits": fill_bits,
+                    "grant_position": grant_position,
+                    "rand_acc_flag": rand_acc_flag,
+                    "encryption_mode": encryption_mode,
+                    "length_ind": length_ind,
+                    "addr_type": addr_type,
+                    "usage_marker": usage_marker,
+                }
+            )
             extra["address"] = address
             if address is not None:
                 extra["ssi"] = address
@@ -680,9 +721,12 @@ class TetraProtocolParser:
                 length = len(data_bytes)
             else:
                 # MAC-END, includes length indicator and optional chan alloc
-                position_of_grant = _bits_to_uint(bits, cur, 1); cur += 1
-                length_ind = _bits_to_uint(bits, cur, 6); cur += 6
-                slot_granting = _bits_to_uint(bits, cur, 1); cur += 1
+                position_of_grant = _bits_to_uint(bits, cur, 1)
+                cur += 1
+                length_ind = _bits_to_uint(bits, cur, 6)
+                cur += 6
+                slot_granting = _bits_to_uint(bits, cur, 1)
+                cur += 1
                 if slot_granting and cur + 8 <= len(bits):
                     cur += 8
                 chan_alloc_pres = _bits_to_uint(bits, cur, 1) if cur < len(bits) else 0
@@ -716,13 +760,15 @@ class TetraProtocolParser:
                 data_bits = tm_sdu_bits
                 data_bytes = _bits_to_bytes(data_bits) if data_bits is not None else b""
                 length = len(data_bytes)
-                extra.update({
-                    "frag_end": True,
-                    "fill_bits": fillbits_present,
-                    "position_of_grant": position_of_grant,
-                    "length_ind": length_ind,
-                    "slot_granting": slot_granting,
-                })
+                extra.update(
+                    {
+                        "frag_end": True,
+                        "fill_bits": fillbits_present,
+                        "position_of_grant": position_of_grant,
+                        "length_ind": length_ind,
+                        "slot_granting": slot_granting,
+                    }
+                )
 
         else:
             data_bits = bits[2:]
@@ -730,9 +776,9 @@ class TetraProtocolParser:
             length = len(data_bytes)
 
         if encrypted:
-            self.stats['encrypted_frames'] += 1
+            self.stats["encrypted_frames"] += 1
         else:
-            self.stats['clear_mode_frames'] += 1
+            self.stats["clear_mode_frames"] += 1
 
         pdu = MacPDU(
             pdu_type=pdu_type,
@@ -859,15 +905,19 @@ class TetraProtocolParser:
                 if cur + 1 + 3 + 8 > len(bits):
                     return None
                 cur += 1  # AL_FINAL_AR
-                ns = bits_to_uint(cur, 3); cur += 3
-                ss = bits_to_uint(cur, 8); cur += 8
+                ns = bits_to_uint(cur, 3)
+                cur += 3
+                ss = bits_to_uint(cur, 8)
+                cur += 8
                 final_ss = ss
                 tl_sdu_bits = bits[cur:]
             else:
                 if cur + 3 + 8 > len(bits):
                     return None
-                ns = bits_to_uint(cur, 3); cur += 3
-                ss = bits_to_uint(cur, 8); cur += 8
+                ns = bits_to_uint(cur, 3)
+                cur += 3
+                ss = bits_to_uint(cur, 8)
+                cur += 8
                 tl_sdu_bits = bits[cur:]
         elif pdu_type == 10:  # AL-UDATA/UFINAL
             if cur + 1 > len(bits):
@@ -876,8 +926,10 @@ class TetraProtocolParser:
             cur += 1
             if cur + 8 + 8 > len(bits):
                 return None
-            ns = bits_to_uint(cur, 8); cur += 8
-            ss = bits_to_uint(cur, 8); cur += 8
+            ns = bits_to_uint(cur, 8)
+            cur += 8
+            ss = bits_to_uint(cur, 8)
+            cur += 8
             tl_sdu_bits = bits[cur:]
             if final:
                 final_ss = ss
@@ -990,39 +1042,55 @@ class TetraProtocolParser:
         bits_to_uint = lambda start, length: self._bits_to_uint(bits, start, length, lsb=lsb)
 
         n = 0
-        _ = bits_to_uint(n, 5); n += 5  # pdu_type
-        call_ident = bits_to_uint(n, 14); n += 14
-        _ = bits_to_uint(n, 4); n += 4  # call timeout
-        _ = bits_to_uint(n, 1); n += 1  # hook method
-        _ = bits_to_uint(n, 1); n += 1  # duplex
-        _ = bits_to_uint(n, 8); n += 8  # basic info
-        _ = bits_to_uint(n, 2); n += 2  # tx grant
-        _ = bits_to_uint(n, 1); n += 1  # tx perm
-        _ = bits_to_uint(n, 4); n += 4  # call prio
+        _ = bits_to_uint(n, 5)
+        n += 5  # pdu_type
+        call_ident = bits_to_uint(n, 14)
+        n += 14
+        _ = bits_to_uint(n, 4)
+        n += 4  # call timeout
+        _ = bits_to_uint(n, 1)
+        n += 1  # hook method
+        _ = bits_to_uint(n, 1)
+        n += 1  # duplex
+        _ = bits_to_uint(n, 8)
+        n += 8  # basic info
+        _ = bits_to_uint(n, 2)
+        n += 2  # tx grant
+        _ = bits_to_uint(n, 1)
+        n += 1  # tx perm
+        _ = bits_to_uint(n, 4)
+        n += 4  # call prio
         if n >= len(bits):
             return None
-        o_bit = bits_to_uint(n, 1); n += 1
+        o_bit = bits_to_uint(n, 1)
+        n += 1
 
         calling_ssi = None
         if o_bit:
             if n < len(bits):
-                pbit_notif = bits_to_uint(n, 1); n += 1
+                pbit_notif = bits_to_uint(n, 1)
+                n += 1
                 if pbit_notif:
                     n += 6
             if n < len(bits):
-                pbit_temp = bits_to_uint(n, 1); n += 1
+                pbit_temp = bits_to_uint(n, 1)
+                n += 1
                 if pbit_temp:
                     n += 24
             if n < len(bits):
-                pbit_cpti = bits_to_uint(n, 1); n += 1
+                pbit_cpti = bits_to_uint(n, 1)
+                n += 1
                 if pbit_cpti and n + 2 <= len(bits):
-                    cpti = bits_to_uint(n, 2); n += 2
+                    cpti = bits_to_uint(n, 2)
+                    n += 2
                     if cpti == 0 and n + 8 <= len(bits):
                         n += 8
                     elif cpti == 1 and n + 24 <= len(bits):
-                        calling_ssi = bits_to_uint(n, 24); n += 24
+                        calling_ssi = bits_to_uint(n, 24)
+                        n += 24
                     elif cpti == 2 and n + 48 <= len(bits):
-                        calling_ssi = bits_to_uint(n, 24); n += 24
+                        calling_ssi = bits_to_uint(n, 24)
+                        n += 24
                         n += 24  # extension
 
         talkgroup = self._resource_talkgroup(resource)
@@ -1050,32 +1118,44 @@ class TetraProtocolParser:
         bits_to_uint = lambda start, length: self._bits_to_uint(bits, start, length, lsb=lsb)
 
         n = 0
-        _ = bits_to_uint(n, 5); n += 5  # pdu_type
-        call_ident = bits_to_uint(n, 14); n += 14
-        _ = bits_to_uint(n, 2); n += 2  # tx grant
-        _ = bits_to_uint(n, 1); n += 1  # tx perm
-        _ = bits_to_uint(n, 1); n += 1  # enc control
-        _ = bits_to_uint(n, 1); n += 1  # reserved
+        _ = bits_to_uint(n, 5)
+        n += 5  # pdu_type
+        call_ident = bits_to_uint(n, 14)
+        n += 14
+        _ = bits_to_uint(n, 2)
+        n += 2  # tx grant
+        _ = bits_to_uint(n, 1)
+        n += 1  # tx perm
+        _ = bits_to_uint(n, 1)
+        n += 1  # enc control
+        _ = bits_to_uint(n, 1)
+        n += 1  # reserved
         if n >= len(bits):
             return None
-        o_bit = bits_to_uint(n, 1); n += 1
+        o_bit = bits_to_uint(n, 1)
+        n += 1
 
         tx_ssi = None
         if o_bit:
             if n < len(bits):
-                pbit_nid = bits_to_uint(n, 1); n += 1
+                pbit_nid = bits_to_uint(n, 1)
+                n += 1
                 if pbit_nid:
                     n += 6
             if n < len(bits):
-                pbit_tpti = bits_to_uint(n, 1); n += 1
+                pbit_tpti = bits_to_uint(n, 1)
+                n += 1
                 if pbit_tpti and n + 2 <= len(bits):
-                    tpti = bits_to_uint(n, 2); n += 2
+                    tpti = bits_to_uint(n, 2)
+                    n += 2
                     if tpti == 0 and n + 8 <= len(bits):
                         n += 8
                     elif tpti == 1 and n + 24 <= len(bits):
-                        tx_ssi = bits_to_uint(n, 24); n += 24
+                        tx_ssi = bits_to_uint(n, 24)
+                        n += 24
                     elif tpti == 2 and n + 48 <= len(bits):
-                        tx_ssi = bits_to_uint(n, 24); n += 24
+                        tx_ssi = bits_to_uint(n, 24)
+                        n += 24
                         n += 24
 
         if not self._is_valid_ssi(tx_ssi):
@@ -1103,8 +1183,10 @@ class TetraProtocolParser:
         bits_to_uint = lambda start, length: self._bits_to_uint(bits, start, length, lsb=lsb)
 
         n = 0
-        _ = bits_to_uint(n, 5); n += 5  # pdu_type
-        cpti = bits_to_uint(n, 2); n += 2
+        _ = bits_to_uint(n, 5)
+        n += 5  # pdu_type
+        cpti = bits_to_uint(n, 2)
+        n += 2
         calling_ssi = None
         if cpti == 0 and n + 8 <= len(bits):
             n += 8
@@ -1142,7 +1224,8 @@ class TetraProtocolParser:
         bits_to_uint = lambda start, length: self._bits_to_uint(bits, start, length, lsb=lsb)
 
         n = 0
-        _ = bits_to_uint(n, 5); n += 5  # pdu_type
+        _ = bits_to_uint(n, 5)
+        n += 5  # pdu_type
         call_ident = bits_to_uint(n, 14)
 
         talkgroup = self._resource_talkgroup(resource)
@@ -1168,15 +1251,19 @@ class TetraProtocolParser:
         bits_to_uint = lambda start, length: self._bits_to_uint(bits, start, length, lsb=lsb)
 
         n = 0
-        _ = bits_to_uint(n, 5); n += 5  # pdu_type
-        cpti = bits_to_uint(n, 2); n += 2
+        _ = bits_to_uint(n, 5)
+        n += 5  # pdu_type
+        cpti = bits_to_uint(n, 2)
+        n += 2
         calling_ssi = None
         if cpti == 0 and n + 8 <= len(bits):
             n += 8
         elif cpti == 1 and n + 24 <= len(bits):
-            calling_ssi = bits_to_uint(n, 24); n += 24
+            calling_ssi = bits_to_uint(n, 24)
+            n += 24
         elif cpti == 2 and n + 48 <= len(bits):
-            calling_ssi = bits_to_uint(n, 24); n += 24
+            calling_ssi = bits_to_uint(n, 24)
+            n += 24
             n += 24
 
         talkgroup = self._resource_talkgroup(resource)
@@ -1204,8 +1291,10 @@ class TetraProtocolParser:
         bits_to_uint = lambda start, length: self._bits_to_uint(bits, start, length, lsb=lsb)
 
         n = 0
-        _ = bits_to_uint(n, 5); n += 5  # pdu_type
-        call_ident = bits_to_uint(n, 14); n += 14
+        _ = bits_to_uint(n, 5)
+        n += 5  # pdu_type
+        call_ident = bits_to_uint(n, 14)
+        n += 14
 
         talkgroup = self._resource_talkgroup(resource)
 
@@ -1230,8 +1319,10 @@ class TetraProtocolParser:
         bits_to_uint = lambda start, length: self._bits_to_uint(bits, start, length, lsb=lsb)
 
         n = 0
-        _ = bits_to_uint(n, 5); n += 5  # pdu_type
-        call_ident = bits_to_uint(n, 14); n += 14
+        _ = bits_to_uint(n, 5)
+        n += 5  # pdu_type
+        call_ident = bits_to_uint(n, 14)
+        n += 14
 
         talkgroup = self._resource_talkgroup(resource)
 
@@ -1256,10 +1347,10 @@ class TetraProtocolParser:
     def parse_call_metadata(self, mac_pdu: MacPDU) -> Optional[CallMetadata]:
         """
         Extract call metadata from MAC PDU (talkgroup, SSI, etc.).
-        
+
         Args:
             mac_pdu: MAC PDU to parse
-            
+
         Returns:
             CallMetadata or None
         """
@@ -1296,7 +1387,7 @@ class TetraProtocolParser:
             return self._parse_broadcast(mac_pdu)
 
         return None
-    
+
     def _parse_resource_assignment(self, mac_pdu: MacPDU) -> Optional[CallMetadata]:
         """Parse resource assignment message."""
         data = mac_pdu.data
@@ -1324,9 +1415,9 @@ class TetraProtocolParser:
         call_identifier = None
         if len(data) > 7:
             call_identifier = ((data[6] & 0x0F) << 10) | (data[7] << 2)
-        
-        self.stats['control_messages'] += 1
-        
+
+        self.stats["control_messages"] += 1
+
         return CallMetadata(
             call_type=call_type,
             talkgroup_id=talkgroup_id,
@@ -1338,32 +1429,32 @@ class TetraProtocolParser:
             mcc=self.mcc,
             mnc=self.mnc,
             encryption_enabled=encryption_enabled,
-            encryption_algorithm="TEA1" if encryption_enabled else None
+            encryption_algorithm="TEA1" if encryption_enabled else None,
         )
-    
+
     def _parse_call_setup(self, mac_pdu: MacPDU) -> Optional[CallMetadata]:
         """Parse call setup signaling."""
         data = mac_pdu.data
         if len(data) < 12:
             return None
-        
+
         # Extract SSIs
-        source_ssi = int.from_bytes(data[0:3], 'big') & 0xFFFFFF
-        dest_ssi = int.from_bytes(data[3:6], 'big') & 0xFFFFFF
+        source_ssi = int.from_bytes(data[0:3], "big") & 0xFFFFFF
+        dest_ssi = int.from_bytes(data[3:6], "big") & 0xFFFFFF
         if not self._is_valid_ssi(source_ssi):
             source_ssi = None
         if not self._is_valid_ssi(dest_ssi):
             dest_ssi = None
-        
+
         # Call type
         call_type_byte = data[6]
         if call_type_byte & 0x80:
             call_type = "Voice"
-            self.stats['voice_calls'] += 1
+            self.stats["voice_calls"] += 1
         else:
             call_type = "Data"
-            self.stats['data_messages'] += 1
-        
+            self.stats["data_messages"] += 1
+
         # Encryption
         encryption_enabled = bool(data[7] & 0x80)
         encryption_alg = None
@@ -1377,7 +1468,7 @@ class TetraProtocolParser:
                 encryption_alg = "TEA3"
             elif alg_code == 4:
                 encryption_alg = "TEA4"
-        
+
         return CallMetadata(
             call_type=call_type,
             talkgroup_id=dest_ssi if call_type == "Voice" and dest_ssi is not None else None,
@@ -1389,7 +1480,7 @@ class TetraProtocolParser:
             mcc=self.mcc,
             mnc=self.mnc,
             encryption_enabled=encryption_enabled,
-            encryption_algorithm=encryption_alg
+            encryption_algorithm=encryption_alg,
         )
 
     def _parse_broadcast(self, mac_pdu: MacPDU) -> Optional[CallMetadata]:
@@ -1400,40 +1491,40 @@ class TetraProtocolParser:
         data = mac_pdu.data
         if len(data) < 5:
             return None
-            
+
         # D-MLE-SYNC structure (approximate):
         # MCC (10 bits)
         # MNC (14 bits)
         # Neighbour Cell Info...
-        
+
         try:
             # Convert to bits for easier parsing
             bits = BitArray(data)
-            
+
             # MCC: 10 bits
             mcc = bits[0:10].uint
-            
+
             # MNC: 14 bits
             mnc = bits[10:24].uint
-            
+
             # Colour Code: 6 bits (often follows)
             colour_code = bits[24:30].uint
-            
+
             # VALIDATE: Real TETRA networks use MCC 200-799 (ITU-T E.212)
             # Values outside this range indicate noise/invalid data
             if mcc < 200 or mcc > 799:
                 logger.debug(f"Invalid MCC {mcc} - likely noise, not real TETRA")
                 return None
-            
+
             # VALIDATE: MNC should be reasonable (0-999 typically)
             if mnc > 999:
                 logger.debug(f"Invalid MNC {mnc} - likely noise, not real TETRA")
                 return None
-            
+
             self._record_network_candidate(mcc, mnc, colour_code, strong=mac_pdu.crc_ok is True)
 
             logger.info(f"Decoded TETRA network: MCC={mcc} MNC={mnc} CC={colour_code}")
-            
+
             # Return metadata with just network info
             return CallMetadata(
                 call_type="Broadcast",
@@ -1443,24 +1534,24 @@ class TetraProtocolParser:
                 channel_allocated=None,
                 mcc=mcc,
                 mnc=mnc,
-                encryption_enabled=False
+                encryption_enabled=False,
             )
         except:
             return None
-    
+
     def parse_sds_message(self, mac_pdu: MacPDU) -> Optional[str]:
         """
         Parse Short Data Service (SDS) text message.
-        
+
         Args:
             mac_pdu: MAC PDU containing SDS
-            
+
         Returns:
             Decoded text message or None
         """
         if mac_pdu.pdu_type != PDUType.MAC_DATA and mac_pdu.pdu_type != PDUType.MAC_SUPPL:
             return None
-        
+
         # SDS data is in the payload
         return self.parse_sds_data(mac_pdu.data)
 
@@ -1468,31 +1559,31 @@ class TetraProtocolParser:
         """
         Parse SDS data payload based on Protocol Identifier (PID) or heuristics.
         Supports SDS-1 (Text), SDS-TL (PID), and GSM 7-bit encoding.
-        
+
         Args:
             data: Raw data bytes
-            
+
         Returns:
             Decoded text string or None
         """
         if not data or len(data) < 1:
             return None
-        
+
         # Strip trailing null bytes for text detection
-        data_stripped = data.rstrip(b'\x00')
+        data_stripped = data.rstrip(b"\x00")
         if not data_stripped:
             return None
-            
+
         # --- Check for User-Defined SDS Types (based on user examples) ---
         # Example 1: SDS-1 Text (05 00 Length ...)
         if len(data) > 3 and data[0] == 0x05 and data[1] == 0x00:
             # User example: 05 00 C8 48 45 4C 4C 4F -> HELLO
             # Payload starts at offset 3
-            payload = data[3:].rstrip(b'\x00')
+            payload = data[3:].rstrip(b"\x00")
             try:
-                text = payload.decode('ascii')
+                text = payload.decode("ascii")
                 if self._is_valid_text(text):
-                    self.stats['data_messages'] += 1
+                    self.stats["data_messages"] += 1
                     return f"[SDS-1] {text}"
             except:
                 pass
@@ -1533,75 +1624,75 @@ class TetraProtocolParser:
                     best = text
 
             if best and self._is_valid_text(best, threshold=0.55):
-                self.stats['data_messages'] += 1
+                self.stats["data_messages"] += 1
                 return f"[SDS-GSM] {best}"
 
         # --- Standard SDS-TL PID Checks ---
         pid = data[0]
-        payload = data[1:].rstrip(b'\x00')
-        
+        payload = data[1:].rstrip(b"\x00")
+
         if pid == 0x82:  # Text Messaging (ISO 8859-1)
             try:
-                text = payload.decode('latin-1')
+                text = payload.decode("latin-1")
                 if self._is_valid_text(text):
-                    self.stats['data_messages'] += 1
+                    self.stats["data_messages"] += 1
                     return f"[TXT] {text}"
             except:
                 pass
-                
+
         elif pid == 0x03:  # Simple Text Messaging (ASCII)
             try:
-                text = payload.decode('ascii')
+                text = payload.decode("ascii")
                 if self._is_valid_text(text):
-                    self.stats['data_messages'] += 1
+                    self.stats["data_messages"] += 1
                     return f"[TXT] {text}"
             except:
                 pass
-            
+
         elif pid == 0x83:  # Location
             # Try to parse LIP
             lip_text = self.parse_lip(payload)
             if lip_text:
                 return f"[LIP] {lip_text}"
             return f"[LOC] Location Data: {payload.hex()}"
-            
+
         elif pid == 0x0C:  # GPS
             # Try to parse LIP (PID 0x0C is often used for LIP too)
             lip_text = self.parse_lip(payload)
             if lip_text:
                 return f"[LIP] {lip_text}"
             return f"[GPS] GPS Data: {payload.hex()}"
-            
+
         # --- Fallback Heuristics ---
-        
+
         # Use stripped data for text detection
         test_data = data_stripped
-        
+
         # Check for 7-bit GSM packing or 8-bit text
         # Heuristic: if > 60% of bytes are printable, treat as text
         printable_count = sum(1 for b in test_data if 32 <= b <= 126 or b in (10, 13))
         if len(test_data) > 0 and (printable_count / len(test_data)) > 0.6:
-             try:
+            try:
                 # Try multiple encodings
                 text = None
-                for encoding in ['utf-8', 'latin-1', 'ascii', 'cp1252']:
+                for encoding in ["utf-8", "latin-1", "ascii", "cp1252"]:
                     try:
-                        text = test_data.decode(encoding, errors='strict')
+                        text = test_data.decode(encoding, errors="strict")
                         if self._is_valid_text(text, threshold=0.6):
-                            self.stats['data_messages'] += 1
+                            self.stats["data_messages"] += 1
                             return f"[TXT] {text}"
                     except:
                         continue
-                
+
                 # If strict decode failed, try with errors='replace'
                 if not text:
-                    text = test_data.decode('latin-1', errors='replace')
+                    text = test_data.decode("latin-1", errors="replace")
                     if self._is_valid_text(text, threshold=0.6):
-                        self.stats['data_messages'] += 1
+                        self.stats["data_messages"] += 1
                         return f"[TXT] {text}"
-             except:
+            except:
                 pass
-        
+
         # Try GSM 7-bit unpacking as last resort (with UDH handling)
         try:
             candidates = [
@@ -1621,18 +1712,18 @@ class TetraProtocolParser:
                     best_score = score
                     best = text
             if best and self._is_valid_text(best, threshold=0.55):
-                self.stats['data_messages'] += 1
+                self.stats["data_messages"] += 1
                 return f"[GSM7] {best}"
         except Exception:
             pass
-        
+
         # Check for Encrypted Binary SDS (High Entropy)
         if len(test_data) > 8:
             unique_bytes = len(set(test_data))
             entropy_ratio = unique_bytes / len(test_data)
             if entropy_ratio > 0.7:
                 # Show hex dump for analysis
-                hex_preview = test_data[:32].hex(' ').upper()
+                hex_preview = test_data[:32].hex(" ").upper()
                 if len(test_data) > 32:
                     hex_preview += "..."
                 return f"[BIN-ENC] SDS (Binary/Encrypted) - {len(test_data)} bytes | {hex_preview}"
@@ -1655,7 +1746,7 @@ class TetraProtocolParser:
                     ascii_text = payload.decode("latin-1", errors="replace").replace("\r", "").replace("\x00", "")
                     ascii_text = "".join(c for c in ascii_text if c.isprintable() or c in "\n\t").strip()
                     if ascii_text:
-                        parts.append(f"ASCII=\"{ascii_text[:60]}\"")
+                        parts.append(f'ASCII="{ascii_text[:60]}"')
                 except Exception:
                     pass
 
@@ -1666,7 +1757,7 @@ class TetraProtocolParser:
                 length = payload[idx + 1]
                 if length == 0 or idx + 2 + length > len(payload):
                     break
-                value = payload[idx + 2: idx + 2 + length]
+                value = payload[idx + 2 : idx + 2 + length]
                 tlv_items.append(f"{tag:02X}:{length}={hex_preview(value, max_bytes=12)}")
                 idx += 2 + length
                 if len(tlv_items) >= 4:
@@ -1675,8 +1766,8 @@ class TetraProtocolParser:
                 parts.append("TLV=" + " ".join(tlv_items))
 
             if len(payload) in (2, 4, 6, 8, 10, 12) and len(payload) <= 12:
-                words_le = [int.from_bytes(payload[i:i + 2], "little") for i in range(0, len(payload), 2)]
-                words_be = [int.from_bytes(payload[i:i + 2], "big") for i in range(0, len(payload), 2)]
+                words_le = [int.from_bytes(payload[i : i + 2], "little") for i in range(0, len(payload), 2)]
+                words_be = [int.from_bytes(payload[i : i + 2], "big") for i in range(0, len(payload), 2)]
                 parts.append("u16le=" + ",".join(f"0x{w:04X}" for w in words_le))
                 parts.append("u16be=" + ",".join(f"0x{w:04X}" for w in words_be))
 
@@ -1690,77 +1781,197 @@ class TetraProtocolParser:
         """
         if not data or len(data) < 2:
             return None
-            
+
         try:
             # LIP PDU Type (first 2 bits)
             # 00: Short Location Report
             # 01: Long Location Report
             # 10: Location Report with Ack
             # 11: Reserved/Extended
-            
+
             # Convert to bits for easier parsing
             bits = BitArray(data)
             pdu_type = bits[0:2].uint
-            
-            if pdu_type == 0: # Short Location Report
+
+            if pdu_type == 0:  # Short Location Report
                 # Structure: Type(2), Time Elapsed(2), Lat(24), Long(25), Pos Error(3), Horizontal Vel(5), Direction(4)
                 # Total ~65 bits
                 if len(bits) < 65:
                     return None
-                    
+
                 # Time Elapsed (0-3) - 0=Current, 1=<5s, 2=<5min, 3=>5min
                 time_elapsed = bits[2:4].uint
-                
+
                 # Latitude (24 bits, 2's complement)
                 lat_raw = bits[4:28].int
                 # Scaling: lat_raw * 90 / 2^23
                 latitude = lat_raw * 90.0 / (1 << 23)
-                
+
                 # Longitude (25 bits, 2's complement)
                 lon_raw = bits[28:53].int
                 # Scaling: lon_raw * 180 / 2^24
                 longitude = lon_raw * 180.0 / (1 << 24)
-                
+
                 return f"Lat: {latitude:.5f}, Lon: {longitude:.5f} (Short)"
-                
-            elif pdu_type == 1: # Long Location Report
+
+            elif pdu_type == 1:  # Long Location Report
                 # Structure: Type(2), Time Elapsed(2), Lat(25), Long(26), Pos Error(3), Horizontal Vel(8), Direction(9)
                 # Total ~75 bits
                 if len(bits) < 75:
                     return None
-                    
+
                 # Latitude (25 bits)
                 lat_raw = bits[4:29].int
                 latitude = lat_raw * 90.0 / (1 << 24)
-                
+
                 # Longitude (26 bits)
                 lon_raw = bits[29:55].int
                 longitude = lon_raw * 180.0 / (1 << 25)
-                
+
                 return f"Lat: {latitude:.5f}, Lon: {longitude:.5f} (Long)"
-                
+
             # Heuristic for raw NMEA (sometimes sent as text in LIP PID)
             try:
-                text = data.decode('ascii')
+                text = data.decode("ascii")
                 if "$GPGGA" in text or "$GPRMC" in text:
                     return f"NMEA: {text.strip()}"
             except:
                 pass
-                
+
         except Exception as e:
             logger.debug(f"LIP parsing error: {e}")
-            
+
         return None
 
     _GSM7_DEFAULT_ALPHABET = [
-        "@", "£", "$", "¥", "è", "é", "ù", "ì", "ò", "Ç", "\n", "Ø", "ø", "\r", "Å", "å",
-        "Δ", "_", "Φ", "Γ", "Λ", "Ω", "Π", "Ψ", "Σ", "Θ", "Ξ", "\x1b", "Æ", "æ", "ß", "É",
-        " ", "!", "\"", "#", "¤", "%", "&", "'", "(", ")", "*", "+", ",", "-", ".", "/",
-        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ":", ";", "<", "=", ">", "?",
-        "¡", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O",
-        "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "Ä", "Ö", "Ñ", "Ü", "§",
-        "¿", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o",
-        "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "ä", "ö", "ñ", "ü", "à",
+        "@",
+        "£",
+        "$",
+        "¥",
+        "è",
+        "é",
+        "ù",
+        "ì",
+        "ò",
+        "Ç",
+        "\n",
+        "Ø",
+        "ø",
+        "\r",
+        "Å",
+        "å",
+        "Δ",
+        "_",
+        "Φ",
+        "Γ",
+        "Λ",
+        "Ω",
+        "Π",
+        "Ψ",
+        "Σ",
+        "Θ",
+        "Ξ",
+        "\x1b",
+        "Æ",
+        "æ",
+        "ß",
+        "É",
+        " ",
+        "!",
+        '"',
+        "#",
+        "¤",
+        "%",
+        "&",
+        "'",
+        "(",
+        ")",
+        "*",
+        "+",
+        ",",
+        "-",
+        ".",
+        "/",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        ":",
+        ";",
+        "<",
+        "=",
+        ">",
+        "?",
+        "¡",
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F",
+        "G",
+        "H",
+        "I",
+        "J",
+        "K",
+        "L",
+        "M",
+        "N",
+        "O",
+        "P",
+        "Q",
+        "R",
+        "S",
+        "T",
+        "U",
+        "V",
+        "W",
+        "X",
+        "Y",
+        "Z",
+        "Ä",
+        "Ö",
+        "Ñ",
+        "Ü",
+        "§",
+        "¿",
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i",
+        "j",
+        "k",
+        "l",
+        "m",
+        "n",
+        "o",
+        "p",
+        "q",
+        "r",
+        "s",
+        "t",
+        "u",
+        "v",
+        "w",
+        "x",
+        "y",
+        "z",
+        "ä",
+        "ö",
+        "ñ",
+        "ü",
+        "à",
     ]
 
     _GSM7_EXTENSION_TABLE = {
@@ -1812,7 +2023,7 @@ class TetraProtocolParser:
             base = idx * 7
             val = 0
             for offset in range(7):
-                val |= (bits[base + offset] << offset)
+                val |= bits[base + offset] << offset
             septets.append(val)
 
         out: List[str] = []
@@ -1879,87 +2090,85 @@ class TetraProtocolParser:
         """Check if string looks like valid human-readable text."""
         if not text or len(text) < 2:
             return False
-            
+
         # Remove common whitespace
-        clean_text = ''.join(c for c in text if c not in '\n\r\t ')
+        clean_text = "".join(c for c in text if c not in "\n\r\t ")
         if not clean_text:
             return False
-            
+
         # Check ratio of printable characters
-        printable = sum(1 for c in text if c.isprintable() or c in '\n\r\t')
+        printable = sum(1 for c in text if c.isprintable() or c in "\n\r\t")
         ratio = printable / len(text)
-        
+
         # Check for excessive repetition (padding)
         if len(text) > 4 and text.count(text[0]) == len(text):
             return False
-            
+
         # Check for high density of symbols (binary data often looks like symbols)
-        alnum = sum(1 for c in text if c.isalnum() or c == ' ')
+        alnum = sum(1 for c in text if c.isalnum() or c == " ")
         alnum_ratio = alnum / len(text)
-        
+
         return ratio >= threshold and alnum_ratio > 0.5
-
-
 
     def extract_voice_payload(self, mac_pdu: MacPDU) -> Optional[bytes]:
         """
         Extract ACELP voice payload from MAC PDU.
-        
+
         Args:
             mac_pdu: MAC PDU
-            
+
         Returns:
             Voice payload bytes or None
         """
         # Voice is usually in MAC-TRAFFIC (which maps to specific burst types)
         # But here we might receive it as MAC_U_SIGNAL or similar if not parsed correctly
         # In TETRA, voice frames are typically 2 slots interleaved
-        
+
         # For this implementation, we assume the payload IS the voice frame
         # if the frame type indicates traffic
-        
+
         if not mac_pdu.data:
             return None
-            
+
         return mac_pdu.data
-    
+
     def get_statistics(self) -> Dict:
         """Get parsing statistics."""
-        total = self.stats['clear_mode_frames'] + self.stats['encrypted_frames']
+        total = self.stats["clear_mode_frames"] + self.stats["encrypted_frames"]
         if total > 0:
-            clear_pct = (self.stats['clear_mode_frames'] / total) * 100
-            enc_pct = (self.stats['encrypted_frames'] / total) * 100
+            clear_pct = (self.stats["clear_mode_frames"] / total) * 100
+            enc_pct = (self.stats["encrypted_frames"] / total) * 100
         else:
             clear_pct = enc_pct = 0
-        
+
         return {
             **self.stats,
-            'clear_mode_percentage': clear_pct,
-            'encrypted_percentage': enc_pct,
-            'crc_success_rate': (self.stats['crc_pass'] / max(1, self.stats['total_bursts'])) * 100
+            "clear_mode_percentage": clear_pct,
+            "encrypted_percentage": enc_pct,
+            "crc_success_rate": (self.stats["crc_pass"] / max(1, self.stats["total_bursts"])) * 100,
         }
-    
+
     def format_call_metadata(self, metadata: CallMetadata) -> str:
         """Format call metadata for display."""
         lines = [
             f"📞 Call Type: {metadata.call_type}",
         ]
-        
+
         if metadata.talkgroup_id:
             lines.append(f"👥 Talkgroup: {metadata.talkgroup_id}")
-        
+
         if metadata.source_ssi:
             lines.append(f"📱 Source SSI: {metadata.source_ssi}")
-        
+
         if metadata.dest_ssi:
             lines.append(f"📱 Dest SSI: {metadata.dest_ssi}")
-        
+
         if metadata.channel_allocated:
             lines.append(f"📡 Channel: {metadata.channel_allocated}")
-        
+
         if metadata.encryption_enabled:
             lines.append(f"🔒 Encryption: {metadata.encryption_algorithm or 'Unknown'}")
         else:
             lines.append("🔓 Clear Mode (No Encryption)")
-        
+
         return "\n".join(lines)
