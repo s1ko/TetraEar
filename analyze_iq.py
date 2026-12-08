@@ -347,6 +347,7 @@ def main() -> int:
     print(f"[SUMMARY] Voice segments: {voice_segments}")
 
     if ref:
+
         def _overlap(name: str, ref_set: set[int], counts: Counter[int]) -> None:
             if not ref_set:
                 return

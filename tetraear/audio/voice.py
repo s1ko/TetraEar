@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import os
 import logging
+import struct
 import subprocess
 import tempfile
+import traceback
 from pathlib import Path
 
 import numpy as np
@@ -97,7 +99,7 @@ class VoiceProcessor:
             if os.name != "nt" and is_windows_binary(self.sdecoder_path):
                 logger.warning("Windows codec detected at %s; install native codec or use Wine", self.sdecoder_path)
             logger.debug("TETRA codec speech decoder found at %s", self.sdecoder_path)
-            
+
     def decode_frame(self, frame_data: bytes) -> np.ndarray:
         """
         Decode a TETRA time-slot block into synthesized audio.
@@ -111,22 +113,20 @@ class VoiceProcessor:
         """
         if not self.working or not frame_data:
             return np.zeros(0)
-            
+
         try:
-            import struct
-            
             # frame_data should already be in correct format (1380 bytes = 690 shorts)
             # Verify frame size
             if len(frame_data) != 1380:
                 logger.debug(f"Invalid frame size: {len(frame_data)} bytes (expected 1380)")
                 return np.zeros(0)
-            
+
             # Verify header
-            header = struct.unpack('<H', frame_data[0:2])[0]
+            header = struct.unpack("<H", frame_data[0:2])[0]
             if header != 0x6B21:
                 logger.debug(f"Invalid header: 0x{header:04X} (expected 0x6B21)")
                 return np.zeros(0)
-            
+
             keep_temp = os.environ.get("TETRAEAR_KEEP_CODEC_TEMP", "").strip().lower() in ("1", "true", "yes", "y")
 
             # Write frame to temp file (binary) - already in correct format
@@ -136,17 +136,28 @@ class VoiceProcessor:
 
             tmp_serial_path = tmp_in_path + ".serial"
             tmp_synth_path = tmp_in_path + ".synth"
-            
+
+            def cleanup():
+                if keep_temp:
+                    return
+                for p in (tmp_in_path, tmp_serial_path, tmp_synth_path):
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
+
             # Log input data stats
             input_shorts = np.frombuffer(frame_data, dtype=np.int16)
-            logger.debug(f"Codec input: {len(input_shorts)} shorts, Max: {np.max(np.abs(input_shorts))}, Header: 0x{input_shorts[0]:04X}")
+            logger.debug(
+                f"Codec input: {len(input_shorts)} shorts, Max: {np.max(np.abs(input_shorts))}, Header: 0x{input_shorts[0]:04X}"
+            )
             logger.debug(f"Codec input file: {tmp_in_path}")
-            
+
             # Use absolute paths for input/output
             abs_in = os.path.abspath(tmp_in_path)
             abs_serial = os.path.abspath(tmp_serial_path)
             abs_synth = os.path.abspath(tmp_synth_path)
-            
+
             # Step 1: channel decoding (soft bits -> serial vocoder bits)
             codec_logger.debug("Calling cdecoder: %s %s %s", self.cdecoder_path, abs_in, abs_serial)
             result = subprocess.run(
@@ -156,29 +167,23 @@ class VoiceProcessor:
                 check=False,
                 timeout=5,
             )
-            
+
             # Log codec process output
             if result.stdout:
-                codec_logger.debug("STDOUT: %s", result.stdout.decode('utf-8', errors='ignore').strip())
+                codec_logger.debug("STDOUT: %s", result.stdout.decode("utf-8", errors="ignore").strip())
             if result.stderr:
-                codec_logger.debug("STDERR: %s", result.stderr.decode('utf-8', errors='ignore').strip())
-            
+                codec_logger.debug("STDERR: %s", result.stderr.decode("utf-8", errors="ignore").strip())
+
             if result.returncode != 0:
                 codec_logger.debug("cdecoder failed with return code %s", result.returncode)
             else:
                 codec_logger.debug("cdecoder exited 0")
-            
+
             if not (os.path.exists(tmp_serial_path) and os.path.getsize(tmp_serial_path) > 0):
-                codec_logger.debug("cdecoder produced no serial output file or empty file (return code: %s)", result.returncode)
-                if not keep_temp:
-                    try:
-                        os.remove(tmp_in_path)
-                        if os.path.exists(tmp_serial_path):
-                            os.remove(tmp_serial_path)
-                        if os.path.exists(tmp_synth_path):
-                            os.remove(tmp_synth_path)
-                    except Exception:
-                        pass
+                codec_logger.debug(
+                    "cdecoder produced no serial output file or empty file (return code: %s)", result.returncode
+                )
+                cleanup()
                 return np.zeros(0)
 
             serial_size = os.path.getsize(tmp_serial_path)
@@ -187,8 +192,6 @@ class VoiceProcessor:
             # Basic sanity checks on cdecoder output: it should contain (BFI + 137) int16 words per speech frame.
             # Typical output is 2 speech frames per channel frame: 2 * 138 * 2 bytes = 552 bytes.
             try:
-                import struct
-
                 with open(tmp_serial_path, "rb") as f:
                     raw = f.read(min(serial_size, 552))
                 if len(raw) >= 2:
@@ -221,15 +224,10 @@ class VoiceProcessor:
                 codec_logger.debug("sdecoder exited 0")
 
             if not (os.path.exists(tmp_synth_path) and os.path.getsize(tmp_synth_path) > 0):
-                codec_logger.debug("sdecoder produced no synth output file or empty file (return code: %s)", result2.returncode)
-                if not keep_temp:
-                    try:
-                        os.remove(tmp_in_path)
-                        os.remove(tmp_serial_path)
-                        if os.path.exists(tmp_synth_path):
-                            os.remove(tmp_synth_path)
-                    except Exception:
-                        pass
+                codec_logger.debug(
+                    "sdecoder produced no synth output file or empty file (return code: %s)", result2.returncode
+                )
+                cleanup()
                 return np.zeros(0)
 
             synth_size = os.path.getsize(tmp_synth_path)
@@ -250,29 +248,16 @@ class VoiceProcessor:
             # Treat near-silent output as a decode failure so the GUI can show "no voice" instead of recording silence.
             if max_amp < 1e-5:
                 codec_logger.debug("Codec produced near-silent audio; treating as decode failure")
-                if not keep_temp:
-                    try:
-                        os.remove(tmp_in_path)
-                        os.remove(tmp_serial_path)
-                        os.remove(tmp_synth_path)
-                    except Exception:
-                        pass
+                cleanup()
                 return np.zeros(0)
 
-            if not keep_temp:
-                try:
-                    os.remove(tmp_in_path)
-                    os.remove(tmp_serial_path)
-                    os.remove(tmp_synth_path)
-                except Exception:
-                    pass
+            cleanup()
 
             if audio.size > 0:
                 logger.info("Decoded %d audio samples from voice frame", audio.size)
             return audio
-                
+
         except Exception as e:
             logger.debug(f"Voice decode error: {e}")
-            import traceback
             logger.debug(traceback.format_exc())
             return np.zeros(0)

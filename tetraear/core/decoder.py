@@ -8,7 +8,7 @@ import logging
 from typing import Optional
 
 from tetraear.core.crypto import TEADecryptor, TetraKeyManager
-from tetraear.core.protocol import TetraProtocolParser, TetraBurst, MacPDU, CallMetadata
+from tetraear.core.protocol import TetraProtocolParser
 from tetraear.core.lower_mac import BlockType, LowerMacDecoder, TrainSeq, detect_training_sequence
 
 logger = logging.getLogger(__name__)
@@ -16,94 +16,88 @@ logger = logging.getLogger(__name__)
 
 class TetraDecoder:
     """Decodes TETRA frames from demodulated symbols."""
-    
+
     def __init__(self, key_manager: Optional[TetraKeyManager] = None, auto_decrypt: bool = True):
         """
         Initialize TETRA decoder.
-        
+
         Args:
             key_manager: Optional key manager for decryption
             auto_decrypt: Automatically try common keys if no key manager provided
         """
         # TETRA frame structure constants
-        self.SYNC_PATTERN = [0, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0,
-                            1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0]
+        self.SYNC_PATTERN = [0, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0]
         self.FRAME_LENGTH = 510  # bits per frame
         self.key_manager = key_manager
         self.auto_decrypt = auto_decrypt
         self.protocol_parser = TetraProtocolParser()  # Add protocol parser
         self.lower_mac = LowerMacDecoder()
         self._setup_common_keys()
-    
+
     def _setup_common_keys(self):
         """Setup common/known TETRA keys for auto-decryption (OpenEar style)."""
         self.common_keys = {
-            'TEA1': [
+            "TEA1": [
                 # Null/default keys
-                bytes.fromhex('00000000000000000000'),  # All zeros
-                bytes.fromhex('FFFFFFFFFFFFFFFFFFFFFFFF'),  # All ones
-                
+                bytes.fromhex("00000000000000000000"),  # All zeros
+                bytes.fromhex("FFFFFFFFFFFFFFFFFFFF"),  # All ones
                 # Test patterns
-                bytes.fromhex('0123456789ABCDEF0123'),  # Sequential
-                bytes.fromhex('FEDCBA9876543210FEDC'),  # Reverse sequential
-                
+                bytes.fromhex("0123456789ABCDEF0123"),  # Sequential
+                bytes.fromhex("FEDCBA9876543210FEDC"),  # Reverse sequential
                 # Common weak keys
-                bytes.fromhex('1111111111111111111111'),  # All 1s
-                bytes.fromhex('AAAAAAAAAAAAAAAAAAAA'),  # Pattern A
-                bytes.fromhex('5555555555555555555555'),  # Pattern 5
-                
+                bytes.fromhex("11111111111111111111"),  # All 1s
+                bytes.fromhex("AAAAAAAAAAAAAAAAAAAA"),  # Pattern A
+                bytes.fromhex("55555555555555555555"),  # Pattern 5
                 # Default manufacturer keys (common in testing)
-                bytes.fromhex('0001020304050607080910'),
-                bytes.fromhex('1234567890ABCDEF1234'),
-                bytes.fromhex('DEADBEEFCAFEBABEFACE'),
-                
+                bytes.fromhex("00010203040506070809"),
+                bytes.fromhex("1234567890ABCDEF1234"),
+                bytes.fromhex("DEADBEEFCAFEBABEFACE"),
                 # Network default keys (some networks use these)
-                bytes.fromhex('A0B1C2D3E4F506172839'),
-                bytes.fromhex('112233445566778899AA'),
-                bytes.fromhex('0F0F0F0F0F0F0F0F0F0F'),
+                bytes.fromhex("A0B1C2D3E4F506172839"),
+                bytes.fromhex("112233445566778899AA"),
+                bytes.fromhex("0F0F0F0F0F0F0F0F0F0F"),
             ],
-            'TEA2': [
-                # Null/default keys
-                bytes.fromhex('00000000000000000000000000000000'),  # All zeros
-                bytes.fromhex('FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF'),  # All ones
-                
+            "TEA2": [
+                # 80-bit keys (first 10 bytes of the legacy 128-bit patterns)
+                bytes.fromhex("00000000000000000000"),  # All zeros
+                bytes.fromhex("FFFFFFFFFFFFFFFFFFFF"),  # All ones
                 # Test patterns
-                bytes.fromhex('0123456789ABCDEF0123456789ABCDEF'),  # Sequential
-                bytes.fromhex('FEDCBA9876543210FEDCBA9876543210'),  # Reverse
-                
+                bytes.fromhex("0123456789ABCDEF0123"),  # Sequential
+                bytes.fromhex("FEDCBA9876543210FEDC"),  # Reverse
                 # Common patterns
-                bytes.fromhex('11111111111111111111111111111111'),
-                bytes.fromhex('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'),
-                bytes.fromhex('55555555555555555555555555555555'),
-                
+                bytes.fromhex("11111111111111111111"),
+                bytes.fromhex("AAAAAAAAAAAAAAAAAAAA"),
+                bytes.fromhex("55555555555555555555"),
                 # Manufacturer defaults
-                bytes.fromhex('000102030405060708091011121314151617'),
-                bytes.fromhex('1234567890ABCDEF1234567890ABCDEF'),
-                bytes.fromhex('DEADBEEFCAFEBABEDEADBEEFCAFEBABE'),
-                
+                bytes.fromhex("00010203040506070809"),
+                bytes.fromhex("1234567890ABCDEF1234"),
+                bytes.fromhex("DEADBEEFCAFEBABEFACE"),
                 # Network defaults
-                bytes.fromhex('A0B1C2D3E4F5061728394A5B6C7D8E9F'),
-                bytes.fromhex('1122334455667788990011223344556677'),
+                bytes.fromhex("A0B1C2D3E4F506172839"),
+                bytes.fromhex("112233445566778899AA"),
             ],
-            'TEA3': [
-                # TEA3 keys (similar structure to TEA2 usually 128-bit or 80-bit depending on implementation)
-                # Standard TEA3 is 128-bit
-                bytes.fromhex('00000000000000000000000000000000'),
-                bytes.fromhex('FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF'),
+            "TEA3": [
+                # TEA3 is also 80-bit (10 bytes) in the TETRA spec
+                bytes.fromhex("00000000000000000000"),
+                bytes.fromhex("FFFFFFFFFFFFFFFFFFFF"),
             ],
-            'TEA4': [
-                # TEA4 keys
-                bytes.fromhex('00000000000000000000000000000000'),
-                bytes.fromhex('FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF'),
-            ]
+            "TEA4": [
+                # TEA4 keys (80-bit)
+                bytes.fromhex("00000000000000000000"),
+                bytes.fromhex("FFFFFFFFFFFFFFFFFFFF"),
+            ],
         }
         logger.debug(f"Auto-decrypt enabled with {sum(len(v) for v in self.common_keys.values())} common keys (OpenEar style)")
         self.user_keys = []  # Additional keys loaded from file
-    
+
     def set_keys(self, keys):
         """
         Set user-provided encryption keys for bruteforce attempts.
-        
+
+        All TEA algorithms use 80-bit (10-byte) keys, so a key of that
+        length is registered under every algorithm; longer legacy keys are
+        truncated to their first 80 bits.
+
         Args:
             keys: List of hex key strings (without '0x' prefix)
         """
@@ -111,34 +105,31 @@ class TetraDecoder:
         for key_str in keys:
             try:
                 # Remove any whitespace or separators
-                key_str = key_str.replace(' ', '').replace(':', '').replace('-', '')
-                
+                key_str = key_str.replace(" ", "").replace(":", "").replace("-", "")
+
                 # Convert hex string to bytes
                 key_bytes = bytes.fromhex(key_str)
-                
-                # Determine encryption type based on key length.
-                # TEA1 uses 80-bit keys (10 bytes); TEA2/TEA3/TEA4 are 128-bit (16 bytes).
+
                 if len(key_bytes) == 10:
-                    self.user_keys.append(('TEA1', key_bytes))
-                elif len(key_bytes) == 16:
-                    # Try the same 128-bit key across TEA2/TEA3/TEA4 (practical bruteforce).
-                    self.user_keys.append(('TEA2', key_bytes))
-                    self.user_keys.append(('TEA3', key_bytes))
-                    self.user_keys.append(('TEA4', key_bytes))
-                elif len(key_bytes) == 32:
-                    # Some sources provide 256-bit keys; fall back to first 128 bits.
-                    logger.warning("256-bit key provided; using first 128 bits for TEA2/TEA3/TEA4 attempts")
-                    key_128 = key_bytes[:16]
-                    self.user_keys.append(('TEA2', key_128))
-                    self.user_keys.append(('TEA3', key_128))
-                    self.user_keys.append(('TEA4', key_128))
+                    # 80-bit key: length no longer discriminates the algorithm,
+                    # so try it against all four TEA variants.
+                    for alg in ("TEA1", "TEA2", "TEA3", "TEA4"):
+                        self.user_keys.append((alg, key_bytes))
+                elif len(key_bytes) in (16, 32):
+                    # Legacy 128/256-bit keys: keep the first 80 bits.
+                    logger.warning(
+                        f"{len(key_bytes) * 8}-bit key provided; truncating to first 80 bits for TEA1/TEA2/TEA3/TEA4 attempts"
+                    )
+                    key_80 = key_bytes[:10]
+                    for alg in ("TEA1", "TEA2", "TEA3", "TEA4"):
+                        self.user_keys.append((alg, key_80))
                 else:
-                    logger.warning(f"Invalid key length: {len(key_bytes)} bytes (expected 10 or 16)")
+                    logger.warning(f"Invalid key length: {len(key_bytes)} bytes (expected 10)")
             except Exception as e:
                 logger.error(f"Failed to parse key '{key_str}': {e}")
-        
+
         logger.info(f"Loaded {len(self.user_keys)} user-provided encryption keys")
-        
+
     def symbols_to_bits(self, symbols, *, swap_bits: bool = False):
         """
         Convert demodulated symbols to bits (2 bits per symbol).
@@ -146,11 +137,11 @@ class TetraDecoder:
         """
         bits = []
         mapped_symbols = []
-        
+
         # Check if symbols are already in 0-3 format (π/4-DQPSK)
         max_symbol = np.max(symbols) if len(symbols) > 0 else 0
         is_dqpsk = max_symbol <= 3
-        
+
         for s in symbols:
             if is_dqpsk:
                 # Already in 0-3 format (π/4-DQPSK) - pass through
@@ -159,18 +150,23 @@ class TetraDecoder:
             else:
                 # Map 0-7 (8-PSK) to 0-3 (QPSK)
                 # Handle neighbors for noise tolerance
-                if s in [0, 1, 2]: val = 0   # 00
-                elif s in [3, 4]: val = 1    # 01
-                elif s in [5]: val = 3       # 11
-                elif s in [6, 7]: val = 2    # 10
-                else: val = 0
-            
+                if s in [0, 1, 2]:
+                    val = 0  # 00
+                elif s in [3, 4]:
+                    val = 1  # 01
+                elif s in [5]:
+                    val = 3  # 11
+                elif s in [6, 7]:
+                    val = 2  # 10
+                else:
+                    val = 0
+
             mapped_symbols.append(val)
             if swap_bits:
                 bits.extend([val & 1, val >> 1])
             else:
                 bits.extend([val >> 1, val & 1])
-            
+
         return np.array(bits), np.array(mapped_symbols)
 
     def _symbols_to_soft_bits(self, symbols: np.ndarray, confidences: np.ndarray, *, swap_bits: bool = False) -> np.ndarray:
@@ -206,16 +202,16 @@ class TetraDecoder:
             soft_bits.append(soft if bit1 == 0 else -soft)
 
         return np.array(soft_bits, dtype=np.int16)
-    
+
     def find_sync(self, bits, threshold=0.85, return_max_corr=False):
         """
         Find TETRA synchronization pattern (Training Sequence 1).
-        
+
         Args:
             bits: Bit stream to search
             threshold: Correlation threshold (0.0-1.0)
             return_max_corr: If True, return (sync_positions, max_corr) tuple
-        
+
         Returns:
             sync_positions list, or (sync_positions, max_corr) if return_max_corr=True
         """
@@ -226,29 +222,29 @@ class TetraDecoder:
         # Standard TS1 is 22 bits.
         # Let's use a known TS1 bit pattern: 1101000011101001110100
         # Or try to match what TetraProtocolParser uses.
-        
+
         # Let's use the pattern from TetraProtocolParser but expanded to bits
         # If parser uses [0, 1...], let's assume they are bits.
-        ts1_bits = [0, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 1] # 14 bits? Too short.
-        
+        ts1_bits = [0, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 1]  # 14 bits? Too short.
+
         # Let's use the standard 22-bit TS1
         self.sync_patterns = {
-            'TS1': np.array([1, 1, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0]),
-            'TS2': np.array([0, 1, 1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0]) # Example TS2
+            "TS1": np.array([1, 1, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0]),
+            "TS2": np.array([0, 1, 1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0]),  # Example TS2
         }
-        
+
         if len(bits) < 22:
             if return_max_corr:
                 return sync_positions, 0.0
             return sync_positions
-        
+
         # Check every bit position (step=1) to ensure we don't miss sync
         # Use numpy for faster correlation if possible
-        
+
         # Convert bits to numpy array if not already
         if not isinstance(bits, np.ndarray):
             bits = np.array(bits)
-            
+
         # Sliding window correlation
         # Create a view of sliding windows
         # shape: (num_windows, window_size)
@@ -258,15 +254,15 @@ class TetraDecoder:
             if return_max_corr:
                 return sync_positions, 0.0
             return sync_positions
-            
+
         # Simple loop is safer and easier to debug than stride_tricks for now
         # Optimization: only check if first few bits match to avoid full correlation
-        
+
         i = 0
         max_corr = 0.0
         # Track all correlations to find best positions
         all_correlations = []
-        
+
         while i < num_windows:
             pos = i
             found_sync = False
@@ -274,7 +270,7 @@ class TetraDecoder:
             # Try both TS1 and TS2
             best_corr_at_pos = 0.0
             for _name, pattern in self.sync_patterns.items():
-                window = bits[pos:pos + sync_len]
+                window = bits[pos : pos + sync_len]
                 match_count = np.sum(window == pattern)
                 correlation = match_count / sync_len
 
@@ -296,7 +292,7 @@ class TetraDecoder:
                 continue
 
             i += 1
-        
+
         # If no syncs found but we have a good max correlation close to threshold, use adaptive threshold
         # This prevents dropping frames when max_corr is just below the threshold (e.g., 0.8182 vs 0.85)
         used_adaptive = False
@@ -318,7 +314,7 @@ class TetraDecoder:
                             seen_positions.add(nearby)
 
                 used_adaptive = bool(sync_positions)
-        
+
         if not sync_positions:
             logger.debug(f"No sync found at threshold {threshold:.4f}. Max correlation: {max_corr:.4f}")
         elif used_adaptive and adaptive_threshold is not None:
@@ -328,7 +324,7 @@ class TetraDecoder:
             )
         else:
             logger.debug(f"Found {len(sync_positions)} syncs at threshold {threshold:.4f}. Max correlation: {max_corr:.4f}")
-        
+
         if return_max_corr:
             return sync_positions, max_corr
         return sync_positions
@@ -373,104 +369,104 @@ class TetraDecoder:
                 if match >= threshold:
                     sync_positions.append(idx * 2)  # convert to bit index
         return sync_positions, best_corr
-    
+
     def decode_frame(self, bits, start_pos, symbols=None):
         """
         Decode a TETRA frame starting at given position.
-        
+
         Args:
             bits: Bit stream
             start_pos: Start position of frame
             symbols: Optional pre-calculated symbols (0-3)
-            
+
         Returns:
             Decoded frame data or None
         """
         if start_pos + self.FRAME_LENGTH > len(bits):
             return None
-        
-        frame_bits = bits[start_pos:start_pos+self.FRAME_LENGTH]
+
+        frame_bits = bits[start_pos : start_pos + self.FRAME_LENGTH]
         frame = BitArray(frame_bits)
-        
+
         # Extract frame header (first 32 bits)
         header = frame[0:32]
-        
+
         # Extract frame type (first 4 bits)
         frame_type = header[0:4].uint
-        
+
         # Extract frame number (next 8 bits)
         frame_number = header[4:12].uint
-        
+
         # Parse additional fields based on frame type
         additional_info = {}
-        
+
         # Map frame types (MAC PDU types for downlink)
         # ... (rest of function)
-        
+
         frame_type_name = "Unknown"
-        
+
         # Heuristic: If it's a TCH (Traffic Channel) burst, it might be Type 1 (Traffic)
         # But standard MAC PDUs use the values below.
         # We'll try to infer from context or just map standard PDUs
-        
+
         if frame_type == 0:
             frame_type_name = "MAC-RESOURCE"
-            additional_info['description'] = 'Resource allocation'
+            additional_info["description"] = "Resource allocation"
             if len(header) >= 24:
-                additional_info['network_id'] = header[12:24].uint
+                additional_info["network_id"] = header[12:24].uint
         elif frame_type == 1:
             # Could be MAC-FRAG or Traffic depending on context
             # For this decoder, we'll assume Traffic if it looks like voice
-            frame_type_name = "MAC-FRAG" 
-            additional_info['description'] = 'Fragment'
+            frame_type_name = "MAC-FRAG"
+            additional_info["description"] = "Fragment"
         elif frame_type == 2:
             frame_type_name = "MAC-END"
-            additional_info['description'] = 'End of transmission'
+            additional_info["description"] = "End of transmission"
         elif frame_type == 3:
             frame_type_name = "MAC-BROADCAST"
-            additional_info['description'] = 'Broadcast info'
+            additional_info["description"] = "Broadcast info"
         elif frame_type == 4:
             frame_type_name = "MAC-SUPPL"
-            additional_info['description'] = 'Supplementary'
+            additional_info["description"] = "Supplementary"
         elif frame_type == 5:
-            frame_type_name = "MAC-U-SIGNAL" # Or D-MAC-SYNC?
-            additional_info['description'] = 'Signaling'
+            frame_type_name = "MAC-U-SIGNAL"  # Or D-MAC-SYNC?
+            additional_info["description"] = "Signaling"
         elif frame_type == 6:
             frame_type_name = "MAC-DATA"
-            additional_info['description'] = 'User Data'
+            additional_info["description"] = "User Data"
         elif frame_type == 7:
             frame_type_name = "MAC-U-BLK"
-            additional_info['description'] = 'Block'
+            additional_info["description"] = "Block"
         else:
             frame_type_name = f"Type {frame_type}"
-            additional_info['description'] = f'Raw type {frame_type}'
+            additional_info["description"] = f"Raw type {frame_type}"
 
         # Extract encryption indicator - be aggressive, assume encrypted unless proven clear
         encrypted = True  # Default to encrypted
-        encryption_algorithm = 'TEA1'  # Default algorithm
-        key_id = '0'
-        
+        encryption_algorithm = "TEA1"  # Default algorithm
+        key_id = "0"
+
         # Check for clear mode indicators
         # In MAC-RESOURCE (type 0), encryption flag is often at bit 39 (after fill bits)
         # This is highly dependent on PDU type.
         # Simplified check: Look for "Air Interface Encryption" element
-        
+
         # For now, we'll rely on the protocol parser for detailed analysis
         # but keep the basic structure here
-        
+
         frame_data = {
-            'type': frame_type,
-            'type_name': frame_type_name, # Add human readable name
-            'number': frame_number,
-            'bits': frame_bits,
-            'header': header.bin,
-            'position': start_pos,
-            'encrypted': encrypted,
-            'encryption_algorithm': encryption_algorithm,
-            'key_id': key_id,
-            'additional_info': additional_info
+            "type": frame_type,
+            "type_name": frame_type_name,  # Add human readable name
+            "number": frame_number,
+            "bits": frame_bits,
+            "header": header.bin,
+            "position": start_pos,
+            "encrypted": encrypted,
+            "encryption_algorithm": encryption_algorithm,
+            "key_id": key_id,
+            "additional_info": additional_info,
         }
-        
+
         # Parse protocol layers (PHY/MAC/higher) - with error handling
         try:
             # Use provided symbols if available, otherwise reconstruct
@@ -478,41 +474,38 @@ class TetraDecoder:
                 # Reconstruct 0-3 symbols from bits
                 symbols = []
                 for i in range(0, len(frame_bits), 2):
-                    val = (frame_bits[i] << 1) | frame_bits[i+1]
+                    val = (frame_bits[i] << 1) | frame_bits[i + 1]
                     symbols.append(val)
                 symbols = np.array(symbols)
 
             # Parse burst structure - be more lenient
-            burst = self.protocol_parser.parse_burst(
-                symbols, 
-                slot_number=frame_number % 4
-            )
-            
+            burst = self.protocol_parser.parse_burst(symbols, slot_number=frame_number % 4)
+
             if burst:
-                frame_data['burst_crc'] = burst.crc_ok
-                
+                frame_data["burst_crc"] = burst.crc_ok
+
                 # Parse MAC PDU even if CRC failed (may still be partially valid)
                 try:
                     mac_pdu = self.protocol_parser.parse_mac_pdu(burst.data_bits, crc_ok=burst.crc_ok)
-                    
+
                     if mac_pdu:
-                        frame_data['mac_pdu'] = {
-                            'type': mac_pdu.pdu_type.name,
-                            'encrypted': mac_pdu.encrypted,
-                            'address': mac_pdu.address,
-                            'length': mac_pdu.length,
-                            'data': mac_pdu.data  # Add data field
+                        frame_data["mac_pdu"] = {
+                            "type": mac_pdu.pdu_type.name,
+                            "encrypted": mac_pdu.encrypted,
+                            "address": mac_pdu.address,
+                            "length": mac_pdu.length,
+                            "data": mac_pdu.data,  # Add data field
                         }
-                        
+
                         # Update encryption status from MAC PDU
                         # Be more conservative: only trust MAC PDU if we have strong evidence
                         if mac_pdu.encrypted:
                             # MAC PDU explicitly says encrypted - trust it
                             encrypted = True
-                            frame_data['encrypted'] = True
+                            frame_data["encrypted"] = True
                             if not encryption_algorithm:
-                                encryption_algorithm = 'TEA1'
-                                frame_data['encryption_algorithm'] = 'TEA1'
+                                encryption_algorithm = "TEA1"
+                                frame_data["encryption_algorithm"] = "TEA1"
                         else:
                             # MAC PDU says not encrypted - verify with heuristics
                             # Check data entropy to confirm it's really clear mode
@@ -521,22 +514,26 @@ class TetraDecoder:
                                 unique_bytes = len(set(mac_pdu.data))
                                 total_bytes = len(mac_pdu.data)
                                 entropy_ratio = unique_bytes / max(total_bytes, 1)
-                                
+
                                 # Low entropy suggests clear mode (structured data)
                                 # High entropy suggests encrypted (random-looking)
                                 # Threshold: if >70% unique bytes, likely encrypted
                                 if entropy_ratio > 0.7 and total_bytes > 8:
                                     # High entropy - likely encrypted despite flag
-                                    logger.debug(f"Frame {frame_number}: High entropy ({entropy_ratio:.2f}) suggests encryption despite clear flag")
+                                    logger.debug(
+                                        f"Frame {frame_number}: High entropy ({entropy_ratio:.2f}) suggests encryption despite clear flag"
+                                    )
                                     encrypted = True
-                                    frame_data['encrypted'] = True
+                                    frame_data["encrypted"] = True
                                     frame_data["encryption_suspected"] = True
                                 else:
                                     # Low entropy - likely clear mode
                                     encrypted = False
-                                    frame_data['encrypted'] = False
-                                    frame_data['encryption_algorithm'] = None
-                                    logger.debug(f"Frame {frame_number}: Low entropy ({entropy_ratio:.2f}) confirms clear mode")
+                                    frame_data["encrypted"] = False
+                                    frame_data["encryption_algorithm"] = None
+                                    logger.debug(
+                                        f"Frame {frame_number}: Low entropy ({entropy_ratio:.2f}) confirms clear mode"
+                                    )
                                     # Medium entropy can still indicate encryption on some networks (or partially decoded payloads).
                                     if entropy_ratio > 0.55 and total_bytes > 8:
                                         frame_data["encryption_suspected"] = True
@@ -545,36 +542,36 @@ class TetraDecoder:
                             else:
                                 # No data to check - trust MAC PDU flag
                                 encrypted = False
-                                frame_data['encrypted'] = False
-                                frame_data['encryption_algorithm'] = None
-                        
+                                frame_data["encrypted"] = False
+                                frame_data["encryption_algorithm"] = None
+
                         # Extract call metadata if available
                         call_meta = self.protocol_parser.parse_call_metadata(mac_pdu)
                         if call_meta:
-                            frame_data['call_metadata'] = {
-                                'call_type': call_meta.call_type,
-                                'talkgroup_id': call_meta.talkgroup_id,
-                                'source_ssi': call_meta.source_ssi,
-                                'dest_ssi': call_meta.dest_ssi,
-                                'channel': call_meta.channel_allocated,
-                                'encryption': call_meta.encryption_enabled,
-                                'encryption_alg': call_meta.encryption_algorithm
+                            frame_data["call_metadata"] = {
+                                "call_type": call_meta.call_type,
+                                "talkgroup_id": call_meta.talkgroup_id,
+                                "source_ssi": call_meta.source_ssi,
+                                "dest_ssi": call_meta.dest_ssi,
+                                "channel": call_meta.channel_allocated,
+                                "encryption": call_meta.encryption_enabled,
+                                "encryption_alg": call_meta.encryption_algorithm,
                             }
 
                             # If protocol metadata indicates encryption, prefer it and capture the algorithm.
                             if call_meta.encryption_enabled:
                                 encrypted = True
-                                frame_data['encrypted'] = True
+                                frame_data["encrypted"] = True
                                 if call_meta.encryption_algorithm:
                                     encryption_algorithm = call_meta.encryption_algorithm
-                                    frame_data['encryption_algorithm'] = call_meta.encryption_algorithm
-                            
+                                    frame_data["encryption_algorithm"] = call_meta.encryption_algorithm
+
                             # Update additional_info with metadata
                             if call_meta.talkgroup_id:
-                                additional_info['talkgroup'] = call_meta.talkgroup_id
+                                additional_info["talkgroup"] = call_meta.talkgroup_id
                             if call_meta.source_ssi:
-                                additional_info['source_ssi'] = call_meta.source_ssi
-                        
+                                additional_info["source_ssi"] = call_meta.source_ssi
+
                         # Try to decode SDS message if not encrypted
                         # Use reassembled data if available, otherwise use current PDU data
                         payload_to_decode = mac_pdu.reassembled_data if mac_pdu.reassembled_data else mac_pdu.data
@@ -585,15 +582,15 @@ class TetraDecoder:
                         if len(payload_to_decode) > 0 and is_sds_candidate and not frame_data.get("encrypted"):
                             sds_text = self.protocol_parser.parse_sds_data(payload_to_decode)
                             if sds_text:
-                                frame_data['sds_message'] = sds_text
+                                frame_data["sds_message"] = sds_text
                                 # Only promote to decoded_text if it looks like readable output.
                                 if not sds_text.startswith("[BIN"):
-                                    frame_data['decoded_text'] = sds_text
-                                additional_info['sds_text'] = sds_text[:50]
+                                    frame_data["decoded_text"] = sds_text
+                                additional_info["sds_text"] = sds_text[:50]
 
                                 if mac_pdu.reassembled_data:
-                                    frame_data['is_reassembled'] = True
-                                    additional_info['description'] += " (Reassembled)"
+                                    frame_data["is_reassembled"] = True
+                                    additional_info["description"] += " (Reassembled)"
 
                             # Heuristic: some networks mark SDS as clear even when payload is encrypted/binary.
                             # If SDS looks binary and auto-decrypt is enabled, force a decrypt attempt.
@@ -613,72 +610,72 @@ class TetraDecoder:
                     # Continue even if MAC parsing fails
         except Exception as e:
             logger.debug(f"Protocol parsing error: {e}")
-        
+
         # Attempt decryption if marked encrypted or suspicious (auto-decrypt).
         should_try_decrypt = bool(frame_data.get("encrypted") or frame_data.get("encryption_suspected"))
         if should_try_decrypt and not frame_data.get("encryption_algorithm"):
             frame_data["encryption_algorithm"] = "TEA1"
         if should_try_decrypt and (self.key_manager or self.auto_decrypt):
             frame_data = self._decrypt_frame(frame_data)
-            
+
             # If decryption successful, try to parse SDS again with decrypted data
-            if frame_data.get('decrypted') and 'decrypted_bytes' in frame_data:
+            if frame_data.get("decrypted") and "decrypted_bytes" in frame_data:
                 try:
                     # Create a temporary MacPDU with decrypted data
-                    decrypted_bytes = bytes.fromhex(frame_data['decrypted_bytes'])
-                    
+                    decrypted_bytes = bytes.fromhex(frame_data["decrypted_bytes"])
+
                     # Use protocol parser to handle SDS data properly
                     sds_text = self.protocol_parser.parse_sds_data(decrypted_bytes)
                     if sds_text:
-                        frame_data['sds_message'] = sds_text
-                        frame_data['decoded_text'] = sds_text  # Ensure decoded_text is set
-                        additional_info['sds_text'] = sds_text[:50]
+                        frame_data["sds_message"] = sds_text
+                        frame_data["decoded_text"] = sds_text  # Ensure decoded_text is set
+                        additional_info["sds_text"] = sds_text[:50]
                     else:
                         # Fallback: try to decode as text if it looks printable
                         printable_count = sum(1 for b in decrypted_bytes if 32 <= b <= 126 or b in (10, 13))
                         if len(decrypted_bytes) > 0 and (printable_count / len(decrypted_bytes)) > 0.7:
                             try:
-                                text = decrypted_bytes.decode('latin-1', errors='replace')
+                                text = decrypted_bytes.decode("latin-1", errors="replace")
                                 # Remove null bytes and control chars except newline/carriage return
-                                text = ''.join(c if (32 <= ord(c) <= 126 or c in '\n\r') else ' ' for c in text)
+                                text = "".join(c if (32 <= ord(c) <= 126 or c in "\n\r") else " " for c in text)
                                 text = text.strip()
                                 if text:
-                                    frame_data['decoded_text'] = f"[TXT] {text}"
-                                    frame_data['sds_message'] = frame_data['decoded_text']
+                                    frame_data["decoded_text"] = f"[TXT] {text}"
+                                    frame_data["sds_message"] = frame_data["decoded_text"]
                             except:
                                 pass
                 except Exception as e:
                     logger.debug(f"Error parsing decrypted SDS: {e}")
                     pass
-        
+
         return frame_data
 
     def _decrypt_frame(self, frame_data: dict) -> dict:
         """
         Decrypt frame payload - AGGRESSIVE bruteforce with all common keys.
         Auto-tries common keys if no key manager or key not found.
-        
+
         Args:
             frame_data: Frame data dictionary
-            
+
         Returns:
             Updated frame data with decrypted payload
         """
-        algorithm = frame_data.get('encryption_algorithm') or 'TEA1'
-        key_id = frame_data.get('key_id', '0')
+        algorithm = frame_data.get("encryption_algorithm") or "TEA1"
+        key_id = frame_data.get("key_id", "0")
 
         # Track bruteforce status for UI/logging even when decryption fails.
         frame_data["decryption_attempted"] = True
         frame_data["keys_tried"] = 0
         frame_data["best_score"] = 0
         frame_data["best_key"] = None
-        
+
         # Prefer decrypting the MAC PDU data bytes when available.
         # This maps better to real payload encryption than raw frame bits.
         payload_bytes = None
-        mac_pdu = frame_data.get('mac_pdu')
-        if isinstance(mac_pdu, dict) and 'data' in mac_pdu:
-            pdu_data = mac_pdu.get('data')
+        mac_pdu = frame_data.get("mac_pdu")
+        if isinstance(mac_pdu, dict) and "data" in mac_pdu:
+            pdu_data = mac_pdu.get("data")
             if isinstance(pdu_data, (bytes, bytearray)):
                 payload_bytes = bytes(pdu_data)
             elif isinstance(pdu_data, str):
@@ -689,33 +686,33 @@ class TetraDecoder:
 
         # Fallback: decrypt raw frame payload bits after header
         if payload_bytes is None:
-            payload_bits = frame_data['bits'][32:]
+            payload_bits = frame_data["bits"][32:]
             try:
                 payload_bytes = BitArray(payload_bits).tobytes()
             except Exception as e:
-                frame_data['decrypted'] = False
-                frame_data['decryption_error'] = f'Invalid payload format: {e}'
+                frame_data["decrypted"] = False
+                frame_data["decryption_error"] = f"Invalid payload format: {e}"
                 logger.debug(f"Payload format error: {e}")
                 return frame_data
-        
+
         # Ensure payload is multiple of 8 bytes for block cipher
         if len(payload_bytes) < 8:
-            frame_data['decrypted'] = False
-            frame_data['decryption_error'] = 'Payload too short for decryption'
+            frame_data["decrypted"] = False
+            frame_data["decryption_error"] = "Payload too short for decryption"
             return frame_data
-        
+
         if len(payload_bytes) % 8 != 0:
             padding = 8 - (len(payload_bytes) % 8)
-            payload_bytes += b'\x00' * padding
-        
+            payload_bytes += b"\x00" * padding
+
         keys_to_try = []
-        
+
         # Try key from key manager first
         if self.key_manager and self.key_manager.has_key(algorithm, key_id):
             key = self.key_manager.get_key(algorithm, key_id)
             keys_to_try.append((key, f"{algorithm} key_id={key_id} (from file)"))
             logger.info(f"Trying key from file for {algorithm}")
-        
+
         # Try user-provided keys first (highest priority).
         # Always attempt matching-alg keys first, then cross-try others.
         user_keys_primary = []
@@ -726,47 +723,47 @@ class TetraDecoder:
             else:
                 user_keys_cross.append((key, f"{key_alg} user_key_{idx} (cross-try)", key_alg))
         keys_to_try[0:0] = user_keys_primary
-        
+
         # ALWAYS add common keys for bruteforce (OpenEar style)
         if algorithm in self.common_keys:
             for idx, common_key in enumerate(self.common_keys[algorithm]):
                 keys_to_try.append((common_key, f"{algorithm} common_key_{idx}"))
-        
+
         # Add BYPASS attempt (treat as clear) - User requested "try common,bypass"
         # This handles cases where frames are marked encrypted but are actually clear (network config error)
         keys_to_try.append((None, "BYPASS (Treat as Clear)"))
-        
+
         # Also cross-try user keys (and common keys) for other algorithms if primary fails.
         keys_to_try.extend(user_keys_cross)
 
         # Also try with other algorithms if primary fails
-        for other_alg in ['TEA1', 'TEA2', 'TEA3', 'TEA4']:
+        for other_alg in ["TEA1", "TEA2", "TEA3", "TEA4"]:
             if other_alg != algorithm and other_alg in self.common_keys:
                 for idx, common_key in enumerate(self.common_keys[other_alg][:5]):  # Try first 5
                     keys_to_try.append((common_key, f"{other_alg} common_key_{idx} (cross-try)", other_alg))
-        
+
         # If no keys to try, bail out
         if not keys_to_try:
-            frame_data['decrypted'] = False
-            frame_data['decryption_error'] = 'No keys available'
+            frame_data["decrypted"] = False
+            frame_data["decryption_error"] = "No keys available"
             logger.warning("No keys available for decryption")
             return frame_data
 
         frame_data["keys_tried"] = len(keys_to_try)
-        
+
         logger.info(f"Trying {len(keys_to_try)} keys for frame {frame_data['number']}")
-        
+
         # Try each key
         best_result = None
         best_score = 0
-        
+
         for item in keys_to_try:
             if len(item) == 3:
                 key, key_desc, alg_to_use = item
             else:
                 key, key_desc = item
                 alg_to_use = algorithm
-            
+
             try:
                 if key is None:
                     # BYPASS mode - use payload as is
@@ -774,26 +771,26 @@ class TetraDecoder:
                 else:
                     decryptor = TEADecryptor(key, alg_to_use if alg_to_use else algorithm)
                     decrypted_payload = decryptor.decrypt(payload_bytes)
-                
+
                 # Score the decrypted data (how "good" it looks)
                 # More lenient scoring for TETRA
                 score = 0
-                
+
                 # Count printable ASCII (32-126)
                 printable_count = sum(1 for b in decrypted_payload if 32 <= b <= 126)
                 score += printable_count * 2
-                
+
                 # Check for reasonable byte distribution (not all same)
                 unique_bytes = len(set(decrypted_payload))
                 if unique_bytes > len(decrypted_payload) // 8:  # At least 12.5% unique (more lenient)
                     score += 30
-                
+
                 # Penalize all zeros or all 0xFF (but less)
-                if decrypted_payload == b'\x00' * len(decrypted_payload):
+                if decrypted_payload == b"\x00" * len(decrypted_payload):
                     score -= 50  # Less penalty
-                if decrypted_payload == b'\xFF' * len(decrypted_payload):
+                if decrypted_payload == b"\xff" * len(decrypted_payload):
                     score -= 50
-                
+
                 # Check for common TETRA patterns
                 if len(decrypted_payload) >= 4:
                     # Look for reasonable header patterns
@@ -801,16 +798,16 @@ class TetraDecoder:
                     # Add points if it looks like structured data
                     if first_bytes[0] != 0 and first_bytes[0] != 0xFF:
                         score += 10
-                    
+
                     # Check for TETRA-specific byte patterns (common in traffic)
                     # TETRA often has specific sync bytes
                     if first_bytes[0] in [0x01, 0x02, 0x03, 0x04, 0x05, 0x08, 0x0A, 0x0C]:
                         score += 20
-                
+
                 # More lenient entropy check
                 if unique_bytes > 1:  # Any diversity is good
                     score += 10
-                
+
                 # --- Advanced Scoring: Prefer plausible SDS decode when decrypting MAC bytes ---
                 try:
                     sds_text = self.protocol_parser.parse_sds_data(decrypted_payload)
@@ -835,33 +832,33 @@ class TetraDecoder:
                         for i in range(7, -1, -1):
                             decrypted_bits.append((b >> i) & 1)
                     decrypted_bits = np.array(decrypted_bits)
-                    
+
                     # Check CRC if possible (heuristic)
                     if self.protocol_parser._check_crc(decrypted_bits):
                         score += 100  # Big bonus for valid CRC/Structure
-                        
+
                     # Try to parse as MAC PDU
                     pdu = self.protocol_parser.parse_mac_pdu(decrypted_bits)
-                    if pdu and pdu.pdu_type != self.protocol_parser.PDUType.MAC_DATA: # If it parses as a specific type
-                         score += 50
+                    if pdu and pdu.pdu_type != self.protocol_parser.PDUType.MAC_DATA:  # If it parses as a specific type
+                        score += 50
                 except:
                     pass
-                
+
                 if score > best_score:
                     best_score = score
                     best_result = (decrypted_payload, key_desc)
                     frame_data["best_score"] = best_score
                     frame_data["best_key"] = key_desc
-                
+
                 # Lower threshold - accept more attempts
                 if score > 80:  # Was 50, increased due to CRC bonus
                     logger.info(f"Good decryption score {score} with {key_desc}")
                     break
-                    
+
             except Exception as e:
                 logger.debug(f"Key {key_desc} failed: {e}")
                 continue
-        
+
         # Use the best result if we found one. Keep this strict to avoid "garbage decrypted" frames.
         if best_result and best_score >= 80:
             decrypted_payload, key_desc = best_result
@@ -885,33 +882,37 @@ class TetraDecoder:
             # Convert back to bits
             decrypted_bits = BitArray(decrypted_payload)
 
-            frame_data['decrypted'] = True
-            frame_data['decrypted_payload'] = decrypted_bits.bin
-            frame_data['decrypted_bytes'] = decrypted_payload.hex()
-            frame_data['key_used'] = key_desc
-            frame_data['decrypt_confidence'] = best_score
+            frame_data["decrypted"] = True
+            frame_data["decrypted_payload"] = decrypted_bits.bin
+            frame_data["decrypted_bytes"] = decrypted_payload.hex()
+            frame_data["key_used"] = key_desc
+            frame_data["decrypt_confidence"] = best_score
             frame_data["best_score"] = best_score
             frame_data["best_key"] = key_desc
 
             # Update algorithm if detected from key
-            if "TEA1" in key_desc: frame_data['encryption_algorithm'] = "TEA1"
-            elif "TEA2" in key_desc: frame_data['encryption_algorithm'] = "TEA2"
-            elif "TEA3" in key_desc: frame_data['encryption_algorithm'] = "TEA3"
-            elif "TEA4" in key_desc: frame_data['encryption_algorithm'] = "TEA4"
+            if "TEA1" in key_desc:
+                frame_data["encryption_algorithm"] = "TEA1"
+            elif "TEA2" in key_desc:
+                frame_data["encryption_algorithm"] = "TEA2"
+            elif "TEA3" in key_desc:
+                frame_data["encryption_algorithm"] = "TEA3"
+            elif "TEA4" in key_desc:
+                frame_data["encryption_algorithm"] = "TEA4"
 
             logger.info(f"[OK] Decrypted frame {frame_data['number']} using {key_desc} (confidence: {best_score})")
         else:
             # All keys failed or low confidence
-            frame_data['decrypted'] = False
+            frame_data["decrypted"] = False
             if not keys_to_try:
-                frame_data['decryption_error'] = 'No keys available'
+                frame_data["decryption_error"] = "No keys available"
             else:
-                frame_data['decryption_error'] = f'Tried {len(keys_to_try)} key(s), best score: {best_score}'
+                frame_data["decryption_error"] = f"Tried {len(keys_to_try)} key(s), best score: {best_score}"
                 logger.debug(f"All keys failed for frame {frame_data['number']}, best score: {best_score}")
             frame_data["best_score"] = best_score
-        
+
         return frame_data
-    
+
     def decode(self, symbols, *, confidences: Optional[np.ndarray] = None):
         """
         Decode TETRA frames from symbol stream.
@@ -1046,84 +1047,84 @@ class TetraDecoder:
         """
         if len(bits) < self.FRAME_LENGTH:
             return None
-            
+
         frame_bits = bits
         frame = BitArray(frame_bits)
-        
+
         # Extract frame header (first 32 bits)
         header = frame[0:32]
-        
+
         # Extract frame type (first 2 bits for MAC PDU type)
         # The previous logic took 4 bits, which confused PDU Type with Encryption Mode
         # Standard Downlink MAC PDU Type is 2 bits.
         pdu_type_int = header[0:2].uint
-        
+
         # Encryption Mode is usually next 2 bits (bits 2-3)
         encryption_mode_int = header[2:4].uint
-        
+
         # Extract frame number (next 8 bits? No, frame number is not in MAC header)
         # Frame number is passed from the burst/slot counter in the decoder loop
         # We'll keep using the passed 'frame_number' or 'number' from arguments if available
         # But here we are parsing the bits.
-        
+
         # Let's stick to the previous structure but fix the type mapping
         frame_type = pdu_type_int
-        
+
         # Parse additional fields based on frame type
         additional_info = {}
-        
+
         frame_type_name = "Unknown"
-        
+
         if frame_type == 0:
             frame_type_name = "MAC-RESOURCE"
-            additional_info['description'] = 'Resource allocation'
+            additional_info["description"] = "Resource allocation"
             # Network ID is not in fixed position, depends on TM-SDU
         elif frame_type == 1:
-            frame_type_name = "MAC-FRAG" 
-            additional_info['description'] = 'Fragment'
+            frame_type_name = "MAC-FRAG"
+            additional_info["description"] = "Fragment"
         elif frame_type == 2:
             frame_type_name = "MAC-BROADCAST"
-            additional_info['description'] = 'Broadcast info'
+            additional_info["description"] = "Broadcast info"
         elif frame_type == 3:
             # Type 3 is often MAC-END or MAC-U-SIGNAL depending on context
             # For Downlink, 11 is often reserved or proprietary, or MAC-D-BLCK
             frame_type_name = "MAC-END/RES"
-            additional_info['description'] = 'End/Reserved'
+            additional_info["description"] = "End/Reserved"
         else:
             frame_type_name = f"Type {frame_type}"
-            additional_info['description'] = f'Raw type {frame_type}'
+            additional_info["description"] = f"Raw type {frame_type}"
 
         # Extract encryption indicator
         # Encryption Mode: 0=Clear, 1=SCK, 2=DCK, 3=Reserved
         encrypted = encryption_mode_int > 0
         encryption_algorithm = None
-        
+
         if encryption_mode_int == 1:
-            encryption_algorithm = 'TEA1' # Default assumption for Class 2
-            additional_info['encryption_mode'] = 'Class 2 (SCK)'
+            encryption_algorithm = "TEA1"  # Default assumption for Class 2
+            additional_info["encryption_mode"] = "Class 2 (SCK)"
         elif encryption_mode_int == 2:
-            encryption_algorithm = 'TEA2' # Default assumption for Class 3
-            additional_info['encryption_mode'] = 'Class 3 (DCK)'
+            encryption_algorithm = "TEA2"  # Default assumption for Class 3
+            additional_info["encryption_mode"] = "Class 3 (DCK)"
         elif encryption_mode_int == 3:
-            encryption_algorithm = 'TEA3' # Assumption
-            additional_info['encryption_mode'] = 'Reserved'
-            
-        key_id = '0'
-        
+            encryption_algorithm = "TEA3"  # Assumption
+            additional_info["encryption_mode"] = "Reserved"
+
+        key_id = "0"
+
         frame_data = {
-            'type': frame_type,
-            'type_name': frame_type_name, # Add human readable name
-            'number': frame_number,
-            'timeslot': frame_number % 4,  # Add timeslot (0-3)
-            'bits': frame_bits,
-            'header': header.bin,
-            'position': start_pos,
-            'encrypted': encrypted,
-            'encryption_algorithm': encryption_algorithm,
-            'key_id': key_id,
-            'additional_info': additional_info
+            "type": frame_type,
+            "type_name": frame_type_name,  # Add human readable name
+            "number": frame_number,
+            "timeslot": frame_number % 4,  # Add timeslot (0-3)
+            "bits": frame_bits,
+            "header": header.bin,
+            "position": start_pos,
+            "encrypted": encrypted,
+            "encryption_algorithm": encryption_algorithm,
+            "key_id": key_id,
+            "additional_info": additional_info,
         }
-        
+
         # Parse protocol layers
         try:
             # Use provided symbols if available, otherwise reconstruct
@@ -1131,122 +1132,119 @@ class TetraDecoder:
                 # Reconstruct 0-3 symbols from bits
                 symbols = []
                 for i in range(0, len(frame_bits), 2):
-                    val = (frame_bits[i] << 1) | frame_bits[i+1]
+                    val = (frame_bits[i] << 1) | frame_bits[i + 1]
                     symbols.append(val)
                 symbols = np.array(symbols)
 
             # Parse burst structure
-            burst = self.protocol_parser.parse_burst(
-                symbols, 
-                slot_number=frame_number % 4
-            )
-            
+            burst = self.protocol_parser.parse_burst(symbols, slot_number=frame_number % 4)
+
             if burst:
-                frame_data['burst_crc'] = burst.crc_ok
-                
+                frame_data["burst_crc"] = burst.crc_ok
+
                 # Parse MAC PDU even if CRC failed (may still be partially valid)
                 try:
                     mac_pdu = self.protocol_parser.parse_mac_pdu(burst.data_bits, crc_ok=burst.crc_ok)
-                    
+
                     if mac_pdu:
-                        frame_data['mac_pdu'] = {
-                            'type': mac_pdu.pdu_type.name,
-                            'encrypted': mac_pdu.encrypted,
-                            'address': mac_pdu.address,
-                            'length': mac_pdu.length,
-                            'data': mac_pdu.data  # Add data field
+                        frame_data["mac_pdu"] = {
+                            "type": mac_pdu.pdu_type.name,
+                            "encrypted": mac_pdu.encrypted,
+                            "address": mac_pdu.address,
+                            "length": mac_pdu.length,
+                            "data": mac_pdu.data,  # Add data field
                         }
-                        
+
                         # Update encryption status from MAC PDU
                         if mac_pdu.encrypted:
                             encrypted = True
-                            frame_data['encrypted'] = True
-                            
+                            frame_data["encrypted"] = True
+
                             # Use encryption mode to hint algorithm
                             # 0=Clear, 1=Class2(TEA1/2), 2=Class3(TEA2/3/4), 3=Reserved
-                            enc_mode = getattr(mac_pdu, 'encryption_mode', 0)
-                            
+                            enc_mode = getattr(mac_pdu, "encryption_mode", 0)
+
                             if enc_mode == 1:
                                 # Class 2 - usually TEA1, sometimes TEA2
-                                encryption_algorithm = 'TEA1'
-                                frame_data['encryption_algorithm'] = 'TEA1'
-                                additional_info['encryption_mode'] = 'Class 2 (SCK)'
+                                encryption_algorithm = "TEA1"
+                                frame_data["encryption_algorithm"] = "TEA1"
+                                additional_info["encryption_mode"] = "Class 2 (SCK)"
                             elif enc_mode == 2:
                                 # Class 3 - usually TEA2, sometimes TEA3/4
-                                encryption_algorithm = 'TEA2'
-                                frame_data['encryption_algorithm'] = 'TEA2'
-                                additional_info['encryption_mode'] = 'Class 3 (DCK)'
+                                encryption_algorithm = "TEA2"
+                                frame_data["encryption_algorithm"] = "TEA2"
+                                additional_info["encryption_mode"] = "Class 3 (DCK)"
                             elif enc_mode == 3:
                                 # Reserved - assume TEA3/4
-                                encryption_algorithm = 'TEA3'
-                                frame_data['encryption_algorithm'] = 'TEA3'
-                                additional_info['encryption_mode'] = 'Reserved'
+                                encryption_algorithm = "TEA3"
+                                frame_data["encryption_algorithm"] = "TEA3"
+                                additional_info["encryption_mode"] = "Reserved"
                             else:
                                 # Default
                                 if not encryption_algorithm:
-                                    encryption_algorithm = 'TEA1'
-                                    frame_data['encryption_algorithm'] = 'TEA1'
+                                    encryption_algorithm = "TEA1"
+                                    frame_data["encryption_algorithm"] = "TEA1"
                         else:
                             # Check data entropy
                             if len(mac_pdu.data) > 0:
                                 unique_bytes = len(set(mac_pdu.data))
                                 total_bytes = len(mac_pdu.data)
                                 entropy_ratio = unique_bytes / max(total_bytes, 1)
-                                
+
                                 if entropy_ratio > 0.7 and total_bytes > 8:
                                     encrypted = True
-                                    frame_data['encrypted'] = True
+                                    frame_data["encrypted"] = True
                                 else:
                                     encrypted = False
-                                    frame_data['encrypted'] = False
-                                    frame_data['encryption_algorithm'] = None
+                                    frame_data["encrypted"] = False
+                                    frame_data["encryption_algorithm"] = None
                             else:
                                 encrypted = False
-                                frame_data['encrypted'] = False
-                                frame_data['encryption_algorithm'] = None
-                        
+                                frame_data["encrypted"] = False
+                                frame_data["encryption_algorithm"] = None
+
                         # Extract call metadata
                         call_meta = self.protocol_parser.parse_call_metadata(mac_pdu)
                         if call_meta:
-                            frame_data['call_metadata'] = {
-                                'call_type': call_meta.call_type,
-                                'talkgroup_id': call_meta.talkgroup_id,
-                                'source_ssi': call_meta.source_ssi,
-                                'dest_ssi': call_meta.dest_ssi,
-                                'channel': call_meta.channel_allocated,
-                                'call_identifier': call_meta.call_identifier,
-                                'priority': call_meta.call_priority,
-                                'mcc': call_meta.mcc,
-                                'mnc': call_meta.mnc,
-                                'encryption': call_meta.encryption_enabled,
-                                'encryption_alg': call_meta.encryption_algorithm
+                            frame_data["call_metadata"] = {
+                                "call_type": call_meta.call_type,
+                                "talkgroup_id": call_meta.talkgroup_id,
+                                "source_ssi": call_meta.source_ssi,
+                                "dest_ssi": call_meta.dest_ssi,
+                                "channel": call_meta.channel_allocated,
+                                "call_identifier": call_meta.call_identifier,
+                                "priority": call_meta.call_priority,
+                                "mcc": call_meta.mcc,
+                                "mnc": call_meta.mnc,
+                                "encryption": call_meta.encryption_enabled,
+                                "encryption_alg": call_meta.encryption_algorithm,
                             }
                             if call_meta.talkgroup_id:
-                                additional_info['talkgroup'] = call_meta.talkgroup_id
+                                additional_info["talkgroup"] = call_meta.talkgroup_id
                             if call_meta.source_ssi:
-                                additional_info['source_ssi'] = call_meta.source_ssi
+                                additional_info["source_ssi"] = call_meta.source_ssi
                             if call_meta.mcc:
-                                additional_info['mcc'] = call_meta.mcc
+                                additional_info["mcc"] = call_meta.mcc
                             if call_meta.mnc:
-                                additional_info['mnc'] = call_meta.mnc
-                        
+                                additional_info["mnc"] = call_meta.mnc
+
                         # Try to decode SDS message
                         payload_to_decode = mac_pdu.reassembled_data if mac_pdu.reassembled_data else mac_pdu.data
-                        
+
                         if not mac_pdu.encrypted and len(payload_to_decode) > 0:
                             sds_text = self.protocol_parser.parse_sds_data(payload_to_decode)
                             if sds_text and not sds_text.startswith("[BIN]"):
-                                frame_data['sds_message'] = sds_text
-                                frame_data['decoded_text'] = sds_text
-                                additional_info['sds_text'] = sds_text[:50]
+                                frame_data["sds_message"] = sds_text
+                                frame_data["decoded_text"] = sds_text
+                                additional_info["sds_text"] = sds_text[:50]
                                 if mac_pdu.reassembled_data:
-                                    frame_data['is_reassembled'] = True
-                                    additional_info['description'] += " (Reassembled)"
+                                    frame_data["is_reassembled"] = True
+                                    additional_info["description"] += " (Reassembled)"
                     else:
                         # STRICT VALIDATION: If MAC PDU parsing failed, and CRC failed, discard frame
                         if not burst.crc_ok:
                             return None
-                            
+
                 except Exception as e:
                     logger.debug(f"MAC PDU parsing error: {e}")
                     if not burst.crc_ok:
@@ -1254,30 +1252,30 @@ class TetraDecoder:
 
         except Exception as e:
             logger.debug(f"Protocol parsing error: {e}")
-        
+
         # Decryption logic
-        if frame_data.get('encrypted') and (self.key_manager or self.auto_decrypt):
+        if frame_data.get("encrypted") and (self.key_manager or self.auto_decrypt):
             frame_data = self._decrypt_frame(frame_data)
-            if frame_data.get('decrypted') and 'decrypted_bytes' in frame_data:
+            if frame_data.get("decrypted") and "decrypted_bytes" in frame_data:
                 try:
-                    decrypted_bytes = bytes.fromhex(frame_data['decrypted_bytes'])
+                    decrypted_bytes = bytes.fromhex(frame_data["decrypted_bytes"])
                     sds_text = self.protocol_parser.parse_sds_data(decrypted_bytes)
                     if sds_text:
-                        frame_data['sds_message'] = sds_text
-                        frame_data['decoded_text'] = sds_text
-                        additional_info['sds_text'] = sds_text[:50]
+                        frame_data["sds_message"] = sds_text
+                        frame_data["decoded_text"] = sds_text
+                        additional_info["sds_text"] = sds_text[:50]
                 except:
                     pass
-        
+
         return frame_data
 
     def format_frame_info(self, frame):
         info = f"Frame #{frame['number']} (Type: {self._get_frame_type_name(frame['type'])})"
         info += f"\n  Position: {frame['position']}"
         info += f"\n  Header: {frame['header'][:32]}..."
-        
+
         # Add frame type specific info
-        frame_type = frame['type']
+        frame_type = frame["type"]
         if frame_type == 0:
             info += "\n  📡 MAC-RESOURCE - Resource allocation/Start of message"
         elif frame_type == 1:
@@ -1286,40 +1284,40 @@ class TetraDecoder:
             info += "\n  🔗 MAC-END - End of message"
         elif frame_type == 3:
             info += "\n  📋 MAC-BROADCAST - Broadcast information"
-        
+
         # Show SDS message if available (PRIORITY)
-        if 'sds_message' in frame and frame['sds_message']:
+        if "sds_message" in frame and frame["sds_message"]:
             info += f"\n  💬 Message: {frame['sds_message']}"
-        elif 'decoded_text' in frame and frame['decoded_text']:
+        elif "decoded_text" in frame and frame["decoded_text"]:
             info += f"\n  💬 Text: {frame['decoded_text']}"
-        
+
         # Show encryption status
-        if frame.get('encrypted'):
+        if frame.get("encrypted"):
             info += f"\n  [ENC] Encrypted: Yes ({frame.get('encryption_algorithm', 'Unknown')})"
-            if frame.get('decrypted'):
-                info += f"\n  [DEC] Decrypted: Yes"
-                if 'key_used' in frame:
+            if frame.get("decrypted"):
+                info += "\n  [DEC] Decrypted: Yes"
+                if "key_used" in frame:
                     info += f" - {frame['key_used']}"
-                if 'decrypted_bytes' in frame and not frame.get('sds_message'):
+                if "decrypted_bytes" in frame and not frame.get("sds_message"):
                     # Try to interpret payload
-                    payload_hex = frame['decrypted_bytes'][:64]
+                    payload_hex = frame["decrypted_bytes"][:64]
                     info += f"\n  [PAY] Payload (hex): {payload_hex}..."
             else:
-                info += f"\n  [ERR] Decrypted: No"
-                if 'decryption_error' in frame:
+                info += "\n  [ERR] Decrypted: No"
+                if "decryption_error" in frame:
                     info += f" ({frame['decryption_error']})"
         else:
-            info += f"\n  [CLR] Encrypted: No"
-            
+            info += "\n  [CLR] Encrypted: No"
+
             # Show MAC PDU data if available and no SDS message
-            if 'mac_pdu' in frame and 'data' in frame['mac_pdu'] and not frame.get('sds_message'):
-                data = frame['mac_pdu']['data']
+            if "mac_pdu" in frame and "data" in frame["mac_pdu"] and not frame.get("sds_message"):
+                data = frame["mac_pdu"]["data"]
                 if isinstance(data, (bytes, bytearray)) and len(data) > 0:
                     # Try to show as text first
                     printable_count = sum(1 for b in data if 32 <= b <= 126 or b in (10, 13))
                     if (printable_count / len(data)) > 0.7:
                         try:
-                            text = data.decode('latin-1', errors='replace').strip()
+                            text = data.decode("latin-1", errors="replace").strip()
                             if text:
                                 info += f"\n  [TXT] Data: {text[:80]}"
                             else:
@@ -1328,27 +1326,27 @@ class TetraDecoder:
                             info += f"\n  [HEX] Data: {data.hex()[:64]}..."
                     else:
                         info += f"\n  [HEX] Data: {data.hex()[:64]}..."
-        
+
         # Show reassembly status
-        if frame.get('is_reassembled'):
+        if frame.get("is_reassembled"):
             info += "\n  ✅ (Reassembled from fragments)"
-        
+
         # Show voice indicator
-        if frame.get('has_voice'):
+        if frame.get("has_voice"):
             info += "\n  🔊 Contains voice data"
-        
+
         return info
-    
+
     def _get_frame_type_name(self, frame_type):
         """Get human-readable frame type name."""
         frame_types = {
             0: "Broadcast",
             1: "Traffic",
-            2: "Control", 
+            2: "Control",
             3: "MAC",
             4: "Supplementary",
             5: "Reserved",
             6: "Reserved",
-            7: "Reserved"
+            7: "Reserved",
         }
         return frame_types.get(frame_type, f"Unknown({frame_type})")

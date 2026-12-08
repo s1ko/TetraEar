@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 import time
 import wave
 from datetime import datetime
@@ -18,7 +17,6 @@ from pathlib import Path
 
 import numpy as np
 
-from tetraear.signal.capture import RTLCapture
 from tetraear.signal.processor import SignalProcessor
 from tetraear.core.decoder import TetraDecoder
 from tetraear.audio.voice import VoiceProcessor
@@ -142,7 +140,7 @@ def main() -> int:
     frequency_hz = args.frequency * 1e6
     sample_rate_hz = args.sample_rate * 1e6
 
-    capture = RTLCapture(frequency=frequency_hz, sample_rate=sample_rate_hz, gain=args.gain)
+    capture = get_capture(frequency=frequency_hz, sample_rate=sample_rate_hz, gain=args.gain)
     if not capture.open():
         print("[FAIL] Could not open RTL-SDR device.")
         return 1
@@ -189,6 +187,7 @@ def main() -> int:
                     continue
 
                 for frame in frames:
+
                     def convert_value(v):
                         if isinstance(v, np.ndarray):
                             return v.tolist()
@@ -203,6 +202,7 @@ def main() -> int:
                         elif isinstance(v, list):
                             return [convert_value(item) for item in v]
                         return v
+
                     serializable_frame = {k: convert_value(v) for k, v in frame.items()}
                     frames_fp.write(json.dumps(serializable_frame, ensure_ascii=False) + "\n")
                     frames_fp.flush()

@@ -21,6 +21,7 @@ import zipfile
 import ssl
 import re
 from pathlib import Path
+
 ssl._create_default_https_context = ssl._create_unverified_context
 
 # ================= CONFIG =================
@@ -36,6 +37,7 @@ CODEC_FILE = os.path.basename(URL)
 SCRIPT_VERSION = "1.1"
 
 WORK_DIR = tempfile.mkdtemp(prefix="tetra-codec-")
+
 
 # ==========================================
 def normalize_line_endings(root):
@@ -53,6 +55,7 @@ def normalize_line_endings(root):
                 except Exception:
                     pass
 
+
 def fix_makefiles(root):
     print("[*] Adjusting Makefiles for modern GCC...")
     for dirpath, _, filenames in os.walk(root):
@@ -64,19 +67,17 @@ def fix_makefiles(root):
                     data = f.read()
 
                 # Replace ACC variable if present
-                data = re.sub(r'(?m)^ACC\s*=\s*acc\b', 'ACC = gcc', data)
+                data = re.sub(r"(?m)^ACC\s*=\s*acc\b", "ACC = gcc", data)
 
                 # Replace acc command at line start (after tabs/spaces)
-                data = re.sub(r'(?m)^(\s*)acc\b', r'\1gcc', data)
+                data = re.sub(r"(?m)^(\s*)acc\b", r"\1gcc", data)
 
                 # Replace inline acc usage (safety net)
-                data = re.sub(r'\bacc\b', 'gcc', data)
+                data = re.sub(r"\bacc\b", "gcc", data)
 
                 # Add -fcommon for GCC 10+
                 if "-fcommon" not in data:
-                    data = re.sub(r'(?m)^CFLAGS\s*=\s*(.*)$',
-                                  r'CFLAGS = -fcommon \1',
-                                  data)
+                    data = re.sub(r"(?m)^CFLAGS\s*=\s*(.*)$", r"CFLAGS = -fcommon \1", data)
 
                 # Remove -Werror
                 data = data.replace("-Werror", "")
@@ -88,7 +89,6 @@ def fix_makefiles(root):
 def fail(msg):
     print(f"[ERROR] {msg}")
     sys.exit(1)
-
 
 
 def check_prerequisites():
@@ -104,13 +104,12 @@ def check_prerequisites():
         fail("Missing required tool in PATH: patch")
 
 
-
 def download_codec():
     if os.path.exists(CODEC_FILE):
         print(f"[*] Using existing codec archive: {CODEC_FILE}")
         return
 
-    print(f"[*] Downloading codec from ETSI")
+    print("[*] Downloading codec from ETSI")
     try:
         urllib.request.urlretrieve(URL, CODEC_FILE)
     except Exception as e:
@@ -175,12 +174,7 @@ def compile_codec():
         fail("Makefile not found in C-CODE directory")
 
     print(f"[*] Compiling codec ({make_cmd} -f {makefile_path}) in {c_code_dir} ...")
-    subprocess.check_call(
-        [make_cmd, "-f", makefile_path],
-        cwd=c_code_dir
-    )
-
-
+    subprocess.check_call([make_cmd, "-f", makefile_path], cwd=c_code_dir)
 
 
 def find_etsi_root(root):
@@ -189,8 +183,6 @@ def find_etsi_root(root):
             if d.lower() == "c-code":
                 return dirpath
     fail("ETSI source root directory not found (no C-CODE directory)")
-
-
 
 
 def install_codec():
@@ -234,8 +226,6 @@ def install_codec():
         print(f"  + {dst}")
 
 
-
-
 def find_make():
     if shutil.which("make"):
         return "make"
@@ -265,7 +255,7 @@ def main():
     unzip_codec()
     normalize_line_endings(WORK_DIR)
     fix_makefiles(WORK_DIR)
-    #apply_patch()
+    # apply_patch()
     compile_codec()
     install_codec()
     cleanup()
